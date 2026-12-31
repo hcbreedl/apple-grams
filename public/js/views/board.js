@@ -6,15 +6,31 @@ import { go } from '../router.js';
 export function boardView(root) {
   const desk = state.desk; const timers = []; let gone = false;
   const lead = h('section.panel.lead');
-  const grid = h('div.grid');
+  const grid = h('div.packed');
   fill(root, h('div.page-head', h('div', h('h1', desk.name), h('p.muted', desk.about)), h('div.row', desk.query && h('button.btn.primary', { onclick: () => go('investigate', { q: desk.query }) }, icon('search'), 'Investigate this situation'))),
     desk.searches?.length ? h('div.row.quick', desk.searches.map((s) => h('button.chip', { onclick: () => go('investigate', { q: s }) }, s))) : null, h('div.grid', lead), grid);
   loadLead();
   const order = ['conflict', 'hazard', 'official', 'sanctions', 'law', 'outage', 'air', 'sea', 'cyber', 'market', 'people', 'reference'];
   const panels = [...state.meta.panels].filter((p) => !p.needsKey.length).sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
-  for (const p of panels) { const el = h('section.panel'); grid.append(el); loadPanel(p, el); }
+  const boxes = new Map();
+  for (const p of panels) { const el = h('section.panel', h('header', h('h2', p.title)), spinner()); boxes.set(p.id, [p, el]); }
+  let stream = null;
+  if (panels.length) {
+    stream = new EventSource(`/api/board?desk=${encodeURIComponent(desk.id)}&panels=${panels.map((p) => p.id).join(',')}`);
+    const waiting = new Set(boxes.keys());
+    stream.addEventListener('panel', (e) => { const r = JSON.parse(e.data); const b = boxes.get(r.panel); waiting.delete(r.panel); if (b && !gone) { paintPanel(...b, r); again(...b); } });
+    stream.addEventListener('done', () => stream.close());
+    stream.onerror = () => { stream.close(); for (const id of waiting) loadPanel(...boxes.get(id)); };
+  }
   const locked = state.meta.panels.filter((p) => p.needsKey.length);
-  if (locked.length) grid.append(h('section.panel.locked', h('h2', 'Available with a free key'), h('ul.plain-list', locked.map((p) => h('li', h('b', p.title), ` ${p.about}`))), h('button.link', { onclick: () => go('settings') }, 'Add keys')));
+  const extra = locked.length ? (h('section.panel.locked', h('h2', 'Available with a free key'), h('ul.plain-list', locked.map((p) => h('li', h('b', p.title), ` ${p.about}`))), h('button.link', { onclick: () => go('settings') }, 'Add keys'))) : null;
+  // Panels differ a lot in height, so they are dealt into columns instead of rows. The order stays left to right.
+  let columns = 0;
+  const deal = () => {
+    const n = Math.max(1, Math.min(4, Math.floor((grid.clientWidth + 16) / 366))); if (n === columns) return; columns = n;
+    const cols = Array.from({ length: n }, () => h('div.pack-col')); [...[...boxes.values()].map(([, el]) => el), extra].filter(Boolean).forEach((el, i) => cols[i % n].append(el)); fill(grid, cols);
+  };
+  deal(); const sized = new ResizeObserver(deal); sized.observe(grid);
 
   async function loadLead() {
     const paint = (d) => {
@@ -31,14 +47,17 @@ export function boardView(root) {
   async function loadPanel(p, el) {
     if (!el.childElementCount) fill(el, h('header', h('h2', p.title)), spinner()); else el.classList.add('busy');
     let r; try { r = await api(`panel/${p.id}?desk=${encodeURIComponent(desk.id)}`); } catch (e) { r = { state: 'failed', error: e.message, items: [] }; }
-    if (gone) return; el.classList.remove('busy');
+    if (gone) return; el.classList.remove('busy'); paintPanel(p, el, r); again(p, el);
+  }
+  const pending = new Map();
+  function again(p, el) { clearTimeout(pending.get(p.id)); pending.set(p.id, setTimeout(() => loadPanel(p, el), Math.max(60, p.ttl) * 1000)); }
+  function paintPanel(p, el, r) {
     const all = el.dataset.all === '1'; const list = all ? r.items : r.items.slice(0, 5); const newest = r.items.map((i) => i.retrievedAt).sort().at(-1);
     fill(el, h('header', h('h2', { title: [p.about, p.caveat].filter(Boolean).join(' ') }, p.title), h('button.icon-btn', { 'aria-label': `Refresh ${p.title}`, onclick: () => loadPanel(p, el) }, icon('refresh'))),
       r.state === 'failed' ? h('p.caution', icon('alert', 13), `${r.error} Status unknown.`) : null, r.note && h('p.muted.small', r.note),
       list.map((i) => itemRow(i, { compact: true, showSource: false })), r.state === 'empty' && !r.note && h('p.muted', 'Nothing current.'),
-      r.items.length > 5 && h('button.link', { onclick: () => { el.dataset.all = all ? '' : '1'; loadPanel(p, el); } }, all ? 'Show fewer' : `Show all ${r.items.length}`),
+      r.items.length > 5 && h('button.link', { onclick: () => { el.dataset.all = all ? '' : '1'; paintPanel(p, el, r); } }, all ? 'Show fewer' : `Show all ${r.items.length}`),
       h('footer', p.homepage ? extLink(p.homepage, p.title === r.name ? 'Source' : r.name || 'Source') : r.name, `, checked ${utc(newest || new Date().toISOString())}`, r.state === 'stale' ? h('b.stale', ' (saved copy; source is not answering)') : ''));
-    timers.push(setTimeout(() => loadPanel(p, el), Math.max(60, p.ttl) * 1000));
   }
-  return () => { gone = true; timers.forEach(clearTimeout); };
+  return () => { gone = true; sized.disconnect(); stream?.close(); timers.forEach(clearTimeout); for (const t of pending.values()) clearTimeout(t); };
 }

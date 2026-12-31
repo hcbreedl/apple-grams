@@ -38,6 +38,6 @@ async function countWatches() { try { const { watches } = await api('watches'); 
   window.addEventListener('hashchange', render);
   subscribe((x) => { if (['desk', 'meta'].includes(x)) { paintDesks(); paintClock(); } if (['watches', 'watch-hit'].includes(x)) countWatches(); if (x === 'last') paintNav(); });
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); search.focus(); search.select(); } });
-  const events = new EventSource('/api/events'); events.addEventListener('watch', (e) => { const d = JSON.parse(e.data); notify('watch-hit'); toast(`${d.count} new for “${d.query}”`, 'info', { label: 'Open', run: () => go('watches') }); if (state.meta.settings.notifications && 'Notification' in window && Notification.permission === 'granted') new Notification(`${d.count} new: ${d.query}`, { body: d.top }); });
+  const events = new EventSource('/api/events'); events.addEventListener('checked', () => notify('watch-hit')); events.addEventListener('watch', (e) => { const d = JSON.parse(e.data); notify('watch-hit'); toast(`${d.count} new for “${d.query}”`, 'info', { label: 'Open', run: () => go('watches') }); if (state.meta.settings.notifications && 'Notification' in window && Notification.permission === 'granted') new Notification(`${d.count} new: ${d.query}`, { body: d.top }); });
 })();
 void confirmBox;

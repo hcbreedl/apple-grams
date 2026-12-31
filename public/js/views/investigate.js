@@ -89,6 +89,8 @@ export function investigateView(root, params) {
       const newsRan = [...run.sources.values()].filter((x) => ['news', 'social', 'factcheck'].includes(x.group));
       const failed = newsRan.filter((x) => x.state === 'failed');
       if (lookup && !newsRan.length) { fill(el.stories); return; }
+      const ran = [...run.sources.values()].filter((x) => !['needs-key', 'cancelled'].includes(x.state));
+      if (ran.length > 2 && ran.filter((x) => x.kind === 'offline').length >= ran.length * 0.8) return void fill(el.stories, empty('You appear to be offline', 'Almost no source could be reached, so nothing was checked. Check your internet connection, VPN or firewall, then search again.'));
       fill(el.stories, h('h2', 'Reporting'), empty(failed.length ? 'No reports found, but some sources failed' : 'No reports found', failed.length ? `${failed.map((f) => f.name).join(', ')} did not answer, so this is not evidence that nothing happened.` : 'Try fewer words, a longer look-back, or the local language. No results is not proof that nothing happened.'));
       return;
     }

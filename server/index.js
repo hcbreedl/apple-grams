@@ -93,9 +93,15 @@ export function createServer({ port }) {
           try { await investigate({ q, type: url.searchParams.get('type'), spanHours: url.searchParams.get('span'), deskId: url.searchParams.get('desk') }, emit, signal); } catch (e) { emit('fatal', { error: redact(e.message) }); }
           return res.end();
         }
+        // One stream for the whole board: browsers allow only six connections, and one slow source must not hold up the rest.
+        if (req.method === 'GET' && url.pathname === '/api/board') {
+          const { emit, signal } = sse(req, res); const desk = url.searchParams.get('desk');
+          await Promise.all(String(url.searchParams.get('panels') || '').split(',').filter((id) => /^[\w-]+$/.test(id)).slice(0, 80).map(async (id) => { try { emit('panel', { panel: id, ...(await runPanel(id, desk, signal)) }); } catch (e) { emit('panel', { panel: id, state: 'failed', error: redact(e.message), items: [] }); } }));
+          emit('done', {}); return res.end();
+        }
         if (req.method === 'GET' && url.pathname === '/api/events') {
           const { emit, signal } = sse(req, res); emit('hello', {});
-          const off = watch.onHit((h) => emit('watch', h)); const beat = setInterval(() => emit('beat', {}), 25000);
+          const off = watch.onHit((h) => emit(h.checked ? 'checked' : 'watch', h)); const beat = setInterval(() => emit('beat', {}), 25000);
           signal.addEventListener('abort', () => { off(); clearInterval(beat); }); return undefined;
         }
         const exp = url.pathname.match(/^\/api\/cases\/([\w-]+)\/export\.(md|json)$/);

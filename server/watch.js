@@ -20,7 +20,8 @@ export async function runWatch(w) {
   w.lastError = failed.length ? `${failed.length} of ${sources} sources failed: ${failed.slice(0, 4).join(', ')}` : null;
   w.primed = true;
   if (news.length) { w.hits = [...news.map((i) => ({ ...i, foundAt: w.lastRun })), ...w.hits].slice(0, 100); w.unread += news.length; for (const l of listeners) l({ id: w.id, query: w.query, count: news.length, top: news[0].title }); }
-  saveWatches(); return news.length;
+  saveWatches(); for (const l of listeners) l({ id: w.id, query: w.query, count: 0, checked: true });
+  return news.length;
 }
 export async function tick(force = false) {
   if (running) return; running = true;

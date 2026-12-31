@@ -23,7 +23,7 @@ export function makeItem(connector, f, meta = {}) {
     title: cleanText(f.title).slice(0, 400) || '(no title given)',
     summary: cleanText(f.summary).slice(0, 700),
     url, domain,
-    outlet: outletFor(domain, { name: cleanText(f.outletName), tier: f.outletTier, kind }),
+    outlet: outletFor(domain, { name: cleanText(f.outletName) || (domain ? '' : connector.name), tier: f.outletTier, kind }),
     author: cleanText(f.author).slice(0, 120) || null,
     lang: f.lang || null,
     time, timeKind: TIME_KINDS[f.timeKind] ? f.timeKind : 'published',
