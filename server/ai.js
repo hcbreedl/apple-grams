@@ -61,14 +61,17 @@ export function checkCitations(brief, count) {
   };
 }
 
+// What an official source can settle alone: its own acts and its own measurements. Its claims about others stay claims.
+const OWN_ACT = /\b(?:says?|said|stat(?:es|ed)|announc\w+|issu\w+|publish\w+|list(?:s|ed)|designat\w+|sanction\w+|order(?:s|ed)|sign(?:s|ed)|fil(?:es|ed)|record(?:s|ed)|measur\w+|advis\w+|warn(?:s|ed)|urg(?:es|ed)|declar\w+|den(?:y|ies|ied)|impos\w+|lift(?:s|ed)|clos(?:es|ed)|suspend\w*|restrict\w*|according to|report(?:s|ed) by|statement|notice|alert|advisory|order|rule|bill|filing)\b/i;
+const settles = (i, text) => i.outlet?.tier === 'official' && (['record', 'event', 'alert', 'metric', 'infra', 'match'].includes(i.kind) || OWN_ACT.test(text || ''));
 const NEWSROOM = ['wire', 'established', 'specialist', 'local'];
 /** "Established" must rest on two separate newsrooms or an official record. Anything less is moved to "claimed". */
 export function demoteWeak(checked, items) {
   const keep = [], moved = [];
   for (const c of checked.established) {
     const cited = c.evidence.map((e) => items[Number(e.slice(1)) - 1]).filter(Boolean);
-    const rooms = new Set(cited.filter((i) => NEWSROOM.includes(i.outlet?.tier)).map((i) => creditOf(i) || i.outlet.owner));
-    if (rooms.size >= 2 || cited.some((i) => i.outlet?.tier === 'official')) keep.push(c);
+    const rooms = new Set(cited.filter((i) => NEWSROOM.includes(i.outlet?.tier)).map((i) => creditOf(i)?.owner || i.outlet.owner));
+    if (rooms.size >= 2 || cited.some((i) => settles(i, c.claim))) keep.push(c);
     else moved.push({ ...c, by: [...new Set(cited.map((i) => i.outlet?.name || i.source?.name))].slice(0, 3).join(', ') || 'No source cited' });
   }
   return { ...checked, established: keep, claimed: [...moved, ...checked.claimed] };

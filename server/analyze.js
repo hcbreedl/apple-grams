@@ -1,7 +1,9 @@
 // Corroboration analysis. Everything here is a transparent rule applied to headlines and summaries.
 // It estimates how well a story is SUPPORTED. It never says a story is true.
 import { fold } from './util.js';
-import { CREDITS, ownerInfo, outletFor, TIERS } from './outlets.js';
+import { SPANISH_WORDS } from './languages.js';
+import { countriesIn } from './places.js';
+import { creditIn, ownerInfo, outletFor, TIERS } from './outlets.js';
 
 const STOP = new Set(`a an the and or but of to in on at for from by with as is are was were be been it its this that these those after before over under into about amid says say said will would could may can has have had not no new more than up out he she they his her their we you i who what when where why how us u.s u.s.
 el la los las un una unos unas y o de del al en por para con sin su sus se que es son fue ser ha han como mas tras ante sobre entre lo le les este esta estos estas ya no si dice dijo segun hoy contra deja tras denuncia does did do find found says how everything know`.split(/\s+/));
@@ -14,9 +16,12 @@ const GLOSS = Object.entries({
   terremoto: 'earthquake', sismo: 'earthquake', temblor: 'earthquake', quake: 'earthquake', earthquakes: 'earthquake', huracan: 'hurricane', tormenta: 'storm', inundaciones: 'flood', floods: 'flood', flooding: 'flood', incendio: 'fire', explosion: 'explosion', explosiones: 'explosion', blast: 'explosion',
   muertos: 'dead', muertes: 'dead', fallecidos: 'dead', deaths: 'dead', killed: 'dead', kills: 'dead', kill: 'dead', deadly: 'dead', heridos: 'injured', wounded: 'injured', injures: 'injured', detenidos: 'arrested', arrests: 'arrested', detained: 'arrested', detencion: 'arrested',
   protestas: 'protest', protesta: 'protest', protests: 'protest', protesters: 'protest', manifestacion: 'protest', gobierno: 'government', guerra: 'war', ataque: 'strike', ataques: 'strike', attack: 'strike', attacks: 'strike', attacked: 'strike', strikes: 'strike', struck: 'strike', hits: 'strike', bombardeo: 'strike', astillero: 'shipyard', astilleros: 'shipyard', herido: 'injured', herida: 'injured', dron: 'dron', diplomaticos: 'diplomat', diplomatico: 'diplomat', diplomats: 'diplomat', pentagono: 'pentagon', guardacostas: 'coastguard', migrantes: 'migrant', migrants: 'migrant', deportados: 'deport', deportation: 'deport', deported: 'deport', deportations: 'deport',
-  eeuu: 'usa', 'ee.uu': 'usa', estados: 'usa', unidos: 'usa', america: 'usa', american: 'usa', estadounidense: 'usa', habana: 'havana', cubano: 'cuba', cubana: 'cuba', cubanos: 'cuba', cuban: 'cuba', cubans: 'cuba', venezolano: 'venezuela', venezuelan: 'venezuela', mexicano: 'mexico', mexican: 'mexico', ruso: 'russia', rusia: 'russia', russian: 'russia',
+  eeuu: 'usa', american: 'usa', americans: 'usa', estadounidense: 'usa', habana: 'havana', cubano: 'cuba', cubana: 'cuba', cubanos: 'cuba', cuban: 'cuba', cubans: 'cuba', venezolano: 'venezuela', venezuelan: 'venezuela', mexicano: 'mexico', mexican: 'mexico', ruso: 'russia', rusia: 'russia', russian: 'russia',
+  bombardean: 'strike', bombardearon: 'strike', bombardea: 'strike', bombed: 'strike', bombing: 'strike', bombs: 'strike', bombings: 'strike', airstrike: 'strike', airstrikes: 'strike', ataca: 'strike', atacan: 'strike', ataco: 'strike', atacar: 'strike', atacaron: 'strike', golpea: 'strike', hit: 'strike',
+  militares: 'military', militar: 'military', instalacion: 'facility', instalaciones: 'facility', facilities: 'facility', destruye: 'destroy', destruyo: 'destroy', destruido: 'destroy', destroys: 'destroy', destroyed: 'destroy', destroying: 'destroy', anuncia: 'announce', anuncio: 'announce', announces: 'announce', announced: 'announce', confirma: 'confirm', confirmo: 'confirm', confirms: 'confirm', confirmed: 'confirm', seguridad: 'security', ciudadanos: 'citizen', citizens: 'citizen', alcanzar: 'reach', alcanzarian: 'reach', llegar: 'reach', concluye: 'conclude', concluyo: 'conclude', concludes: 'conclude', concluded: 'conclude', continental: 'mainland', abandonar: 'leave', salir: 'leave', leaving: 'leave', fabricados: 'made', camara: 'house', embajadas: 'embassy', refineria: 'refinery', escuela: 'school', iglesia: 'church', mezquita: 'mosque', puente: 'bridge', universidad: 'university', carcel: 'prison', mercado: 'market', estadio: 'stadium', mina: 'mine', teatro: 'theatre', theater: 'theatre', puerto: 'port',
   conversaciones: 'talks', negociaciones: 'talks', negotiations: 'talks', talks: 'talks', dialogo: 'talks', embajada: 'embassy', acuerdo: 'agreement', deal: 'agreement', presidente: 'president', ministro: 'minister', canciller: 'minister', juez: 'judge', tribunal: 'court', acusacion: 'indictment', indicted: 'indictment', acusado: 'indictment', internet: 'internet', nacional: 'national', total: 'national', nationwide: 'national', countrywide: 'national',
 }).reduce((m, [k, v]) => m.set(k, v), new Map());
+for (const [es, en] of SPANISH_WORDS) if (!GLOSS.has(es)) GLOSS.set(es, GLOSS.get(en) || en);
 
 const trimE = (s) => (s.length > 4 ? s.replace(/e$/, '') : s);
 function stem(w) {
@@ -25,51 +30,79 @@ function stem(w) {
   const s = w.length < 5 ? w : w.replace(/(ing|ed|es|s)$/, (m) => (w.length - m.length >= 4 ? '' : m));
   return trimE(GLOSS.get(s) || s);
 }
-export function headline(title) {
+/** The words used for matching only. What the reader sees is always the full title. */
+export function headline(title, outlet) {
   return title.replace(/^(?:(?:update|corrected|refile|breaking|watch|live|exclusive|just in|urgente|última hora|ultima hora|video|en vivo|analysis|opinion)(?:\s*\d+)?\s*[-:|–]\s*)+/i, '')
-    .replace(/\s+[-|–—]\s+[^-|–—]{2,45}$/, (m) => (/\d/.test(m) && m.length > 24 ? m : '')).trim();
+    .replace(/\s+[-|–—]\s+([^-|–—]{2,60})$/, (m, tail) => (isOutletName(tail, outlet) ? '' : m)).trim();
 }
+/** Only the outlet's own name may be cut from the end: "… – Cuban minister" and "… - false" change the meaning. */
+function isOutletName(tail, outlet) {
+  const t = fold(tail).replace(/[^a-z0-9]/g, ''); if (!t || !outlet) return false;
+  const name = fold(outlet.name || '').replace(/[^a-z0-9]/g, ''); const host = String(outlet.domain || '').replace(/^www\./, '').split('.').slice(0, -1).join('').replace(/[^a-z0-9]/g, '');
+  return t === name || (name.length > 3 && (t.includes(name) || name.includes(t))) || (host.length > 3 && (t.includes(host) || host.includes(t)));
+}
+export const shownTitle = (item) => { const t = item.title.replace(/\s+[-|–—]\s+([^-|–—]{2,60})$/, (m, tail) => (isOutletName(tail, item.outlet) ? '' : m)).trim(); return t || item.title; };
+// "US" in capitals is the country; "us" is a pronoun.
+const sameCountry = (s) => String(s ?? '').replace(/\bL\.?A\.?(?= (?:earthquake|quake|wild ?fires?|fires?|protests?|riots?|police|mayor|County)\b)/g, 'Los Angeles').replace(/\bU\.\s?S\.(?:\s?A\.?)?|\bUSA?\b|\bEE\.?\s?UU\b\.?|\bEEUU\b/g, ' usa ').replace(/\bunited states(?: of america)?\b|\bestados unidos\b/gi, ' usa ');
 export function tokens(text) {
-  return [...new Set(fold(text).replace(/['’]s\b/g, '').replace(/(\d)[,](?=\d{3}\b)/g, '$1').replace(/ee\.?\s?uu\.?/g, 'eeuu').replace(/\bu\.s\.a?\.?/g, 'usa').replace(/[^a-z0-9.\s-]/g, ' ').split(/[\s-]+/)
+  return [...new Set(fold(sameCountry(text)).replace(/['’]s\b/g, '').replace(/(\d)[,](?=\d{3}\b)/g, '$1').replace(/[^a-z0-9.\s-]/g, ' ').split(/[\s-]+/)
     .map((w) => w.replace(/^\.+|\.+$/g, '')).filter((w) => w.length > 1 && !STOP.has(w)).map(stem))];
 }
 const overlap = (a, b) => { let n = 0; for (const x of a) if (b.has(x)) n += 1; return n; };
 const jaccard = (a, b) => { const n = overlap(a, b); return n / (a.size + b.size - n || 1); };
 
-// ---------- origin ----------
-export function creditOf(item) {
-  const text = `${item.title} · ${item.summary}`;
-  for (const [owner, re] of CREDITS) if (re.test(text) && owner !== item.outlet.owner) return owner;
-  return null;
+/** The words of a text plus the countries they point to, so a report from Havana answers a question about Cuba. */
+export function wordsOf(text) {
+  const t = String(text ?? ''); const out = new Set(tokens(t));
+  for (const c of countriesIn(t)) for (const w of tokens(c.name)) out.add(w);
+  if (/\b(?:Pentagon|Pent[aá]gono|White House|Casa Blanca|State Department|Departamento de Estado|CIA|FBI|OFAC|Southcom|Comando Sur|U\.?S\.? Treasury)\b/.test(t)) out.add('usa');
+  return out;
 }
 
+// ---------- origin ----------
+/** The organisation another outlet's text gives as its source, if it names one. */
+export const creditOf = (item) => creditIn(item.title, item.summary, item.outlet);
+
 // ---------- numbers and denials ----------
-const WORDNUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12, un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
-const N = `(\\d{1,3}(?:[,.]\\d{3})+|\\d+(?:\\.\\d+)?|${Object.keys(WORDNUM).join('|')})`;
+const WORDNUM = { no: 0, nadie: 0, sin: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12, un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
+// Not a count when it follows a month, a flight number, a hyphen or "no".
+const NOT_COUNT = '(?<!\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|flight|vuelo|no|not|room|route|highway|article)\\.?\\s)(?<![-–/$€#.,\\d])';
+const N = `${NOT_COUNT}(\\d{1,3}(?:[,.]\\d{3})+|\\d+(?:\\.\\d+)?|${Object.keys(WORDNUM).filter((w) => WORDNUM[w]).join('|')})`;
 const METRICS = [
-  ['Deaths', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|civilians\\s+|soldiers\\s+|others\\s+|migrants\\s+)?(?:are\\s+|were\\s+|have\\s+been\\s+)?(?:killed|dead|deaths|died|die|muertos|muertes|fallecidos|fatalities)\\b`, 'gi'), new RegExp(`\\b(?:kills?|killed|killing|death toll (?:rises to|climbs to|reaches|at|of|hits))\\s+(?:at least\\s+|more than\\s+|over\\s+|nearly\\s+|about\\s+)?${N}\\b(?!\\s*(?:%|percent|years?|hours?|days?|miles?|km|injur|wound|hurt))`, 'gi'), new RegExp(`\\b(?:mueren|muere|matan|mata)\\s+(?:al menos\\s+|m[áa]s de\\s+)?${N}\\b`, 'gi')]],
-  ['Injured', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|others\\s+)?(?:are\\s+|were\\s+)?(?:injured|wounded|hurt|heridos|lesionados)\\b`, 'gi'), new RegExp(`\\b(?:injures?|wounds?)\\s+(?:at least\\s+|more than\\s+)?${N}\\b`, 'gi')]],
+  ['Deaths', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|civilians\\s+|soldiers\\s+|others\\s+|migrants\\s+|children\\s+|miners\\s+)?(?:are\\s+|were\\s+|have\\s+been\\s+)?(?:killed|dead|deaths?|died|die|muert[oa]s?|muertes?|fallecid[oa]s?|fatalities|v[íi]ctimas mortales)\\b`, 'gi'), new RegExp(`\\b(?:kills?|killed|killing|death toll (?:rises to|climbs to|reaches|at|of|hits))\\s+(?:at least\\s+|more than\\s+|over\\s+|nearly\\s+|about\\s+)?${N}\\b(?!\\s*-?\\s*(?:%|percent|years?|hours?|days?|months?|weeks?|miles?|km|injur|wound|hurt))`, 'gi'), new RegExp(`\\b(?:death )?toll\\s+(?:is\\s+|was\\s+)?(?:lowered|cut|revised|reduced|raised|down|up)\\s+(?:down\\s+|up\\s+)?to\\s+${N}\\b`, 'gi'), /\b(no) one (?:was |is |has been )?(?:killed|died)\b/gi, /\b(no) (?:deaths|fatalities)\b/gi, /\b(nadie|sin) (?:muri[óo]|muertos|v[íi]ctimas mortales)\b/gi, new RegExp(`\\b(?:mueren|muere|matan|mata)\\s+(?:al menos\\s+|m[áa]s de\\s+)?${N}\\b`, 'gi')]],
+  ['Injured', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|others\\s+)?(?:are\\s+|were\\s+)?(?:injured|wounded|hurt|herid[oa]s?|lesionad[oa]s?)\\b`, 'gi'), new RegExp(`\\b(?:injures?|wounds?)\\s+(?:at least\\s+|more than\\s+)?${N}\\b`, 'gi')]],
   ['Missing', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|others\\s+)?(?:are\\s+|were\\s+)?(?:missing|desaparecidos)\\b`, 'gi')]],
   ['Arrested', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|protesters\\s+)?(?:are\\s+|were\\s+)?(?:arrested|detained|detenidos|arrestados)\\b`, 'gi')]],
-  ['Magnitude', [/\b(?:magnitude|magnitud|mag\.?|M)[-\s]?(\d\.\d)\b/gi, /\b(\d\.\d)[-\s]magnitude\b/gi]],
+  ['Magnitude', [/\b(?:magnitude|magnitud|mag\.?|M)[-\s]?(?:de\s)?(\d[.,]\d)\b/gi, /\b(\d[.,]\d)[-\s](?:magnitude|grados)\b/gi]],
 ];
 export function numbersIn(text) {
   const out = [];
   for (const [metric, res] of METRICS) {
     for (const re of res) for (const m of text.matchAll(re)) {
       const raw = m[1].toLowerCase();
-      const value = WORDNUM[raw] ?? (metric === 'Magnitude' ? Number(raw) : Number(raw.replace(/[,.](?=\d{3})/g, '')));
+      const value = WORDNUM[raw] ?? (metric === 'Magnitude' ? Number(raw.replace(',', '.')) : Number(raw.replace(/[,.](?=\d{3})/g, '')));
       if (Number.isFinite(value) && !(metric !== 'Magnitude' && value >= 1900 && value <= 2100 && /^\d{4}$/.test(raw))) out.push({ metric, value, phrase: m[0].trim() });
     }
   }
   const seen = new Set();
   return out.filter((o) => { const k = o.metric + o.value; if (seen.has(k)) return false; seen.add(k); return true; });
 }
-const DENIAL = /\b(den(?:y|ies|ied|ying)|refut(?:es?|ed)|debunk(?:s|ed)?|false claims?|falsely|fake|hoax|no evidence|misleading|niegan?|neg[óo]|desmienten?|desminti[óo]|rechazan?|falso|falsa|bulo|enga[ñn]os[oa])\b/i;
+const CORRECTED = /^\s*(?:corrected|correction|corregido|correcci[óo]n)\b|\b(?:toll|figure|number|balance|cifra)\b.{0,30}\b(?:lowered|revised|corrected|reduced|rebaja|corrige)|\bcorrects?\b.{0,40}\b(?:story|report|toll|figure|number)\b/i;
+const DENIAL = /\b(den(?:y|ies|ied|ying)(?!\s+(?:\w+\s+)?(?:visas?|entry|access|requests?|bail|asylum|permission|permits?|parole|petitions?|appeals?|motions?|bids?|citizenship|landing|service|aid|care)\b)|refut(?:es?|ed)|debunk(?:s|ed)?|false claims?|falsely|fake|hoax|no evidence|misleading|did not|did(?:n['’]t)|has not|have not|never (?:happened|took place)|(?<!not |n['’]t |yet to )(?:rules|ruled) out|niegan?|neg[óo]|desmienten?|desminti[óo]|descartan?|no hubo|falso|falsa|bulo|enga[ñn]os[oa])\b/i;
+// "US did not strike" and "US strikes" share almost every word and say opposite things.
+const NEGATED = /\b(?:not|never|cannot|no hubo|no ha|no hay|no fue|nunca|jam[áa]s|without|denies|denied|deny|niega|neg[óo]|desmiente|false|falso|rules out|descarta)\b|n['’]t\b/i;
 const HEDGE = /\b(reportedly|alleged(?:ly)?|unconfirmed|claims? (?:that|to)|purported(?:ly)?|rumou?rs?|presunt[oa]s?|supuest[oa]s?|sin confirmar|al parecer|sources say|according to sources)\b/i;
 
 // A debunk of a clip or claim is a different story from the event it borrows.
-const DEBUNK = /\b(fact[- ]?check|does(?:n['’]t| not) show|misrepresent\w*|miscaption\w*|out of context|old (?:video|clip|footage|photo|image)|fake (?:footage|video|photo|image|clip)|AI[- ](?:video|generated|image)|deepfake|no muestra|sacad[oa] de contexto|video (?:falso|antiguo|viejo))\b/i;
+const DEBUNK = /\b(fact[- ]?check|does(?:n['’]t| not) show|misrepresent\w*|miscaption\w*|out of context|old (?:video|clip|footage|photo|image)|fake (?:footage|video|photo|image|clip)|AI[- ](?:video|generated|image)|deepfake|no muestra|sacad[oa]s? de contexto|(?:es|son) falsos? que|video (?:falso|antiguo|viejo))|\b(?:video|v[íi]deo|footage|clip|photo|image|imagen|imágenes|foto)s?\b.{0,80}\b(?:(?:is|are|was|were) (?:actually )?from [\p{L} ]+,? (?:in \d{4}|not )|(?:es|son|era|eran) de [\p{L} ]+,? (?:y )?no de )/iu;
+const OPINION = /^\s*(?:opini[óo]n|op-ed|editorial|column|columna|commentary|letters?)\s*[-:|–]|\/(?:opinion|opiniones|editorials?|op-?eds?|columnists?|columnas?)\//i;
+// Same place, same verb, different building: two events. "Base", "port" and "facility" are left out because reports use them loosely.
+const TARGETS = ['shipyard', 'airport', 'hotel', 'hospital', 'school', 'refinery', 'embassy', 'church', 'mosque', 'bridge', 'university', 'prison', 'market', 'stadium', 'dam', 'mine', 'theatre', 'kindergarten'].map((w) => stem(w));
+const ACTIONS = [['seizes', /\b(?:seiz\w+|intercept\w*|incaut\w+|confisc\w+|boards?|boarded)\b/i], ['arrives', /\b(?:arriv\w+|docks?|docked|unload\w*|llega\w*|lleg[óo]|atrac\w+|descarg\w+)\b/i]];
+const AGAIN = /\b(?:new|fresh|second|third|another|latest|renew\w*|extend\w*|again|nuev[oa]s?|otr[oa]|segund[oa]|tercer[oa]?|renov\w+|renueva|prorrog\w+|dos)\b/i;
+const MONTHS = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic'; const DAY = [new RegExp(`\\b(?:${MONTHS})[a-z]*\\.? (\\d{1,2})\\b(?!:)`, 'i'), new RegExp(`\\b(\\d{1,2}) (?:de )?(?:${MONTHS})[a-z]*\\b`, 'i')];
+const dayIn = (t) => { for (const re of DAY) { const m = t.match(re); if (m) return Number(m[1]); } return null; };
+const LATER = /\b(?:anniversary|aniversario|(?:a|one|two|three|four|five|six|seven|eight|nine|ten|\d+) years? (?:after|since|on|later)|a[ñn]os? (?:despu[ée]s|de(?:l| la| aquel)?\b)|hace \w+ a[ñn]os?|a \w+ a[ñn]os? de)\b/i;
 
 const CHECKERS = /(^|[/.])(snopes\.com|politifact\.com|factcheck\.org|fullfact\.org|factcheck\.afp\.com|maldita\.es|newtral\.es|chequeado\.com|leadstories\.com|newsguardrealitycheck\.com|factcrescendo\.com|cazadoresdefakenews\.info|cotejo\.info|logically\.ai|africacheck\.org|boomlive\.in|reuters\.com\/fact-check|apnews\.com\/(ap-)?fact-check)/i;
 
@@ -78,27 +111,30 @@ const ANON = /\b((?:u\.?s\.?|american|cuban|senior|unnamed|anonymous|current|for
 // ---------- relevance ----------
 export function relevance(item, qTokens) {
   if (!qTokens.length) return 1;
-  const t = new Set(tokens(`${item.title} ${item.summary}`));
+  const t = wordsOf(`${item.title} ${item.summary}`);
   return qTokens.filter((w) => t.has(w)).length / qTokens.length;
 }
 
 const MERGE = 0.42;
 const RELATED = 0.24;
+const ASKED = 0.15;
 const isNewsroom = (o) => ['wire', 'established', 'specialist', 'local'].includes(o.tier);
 const NEWSY = new Set(['article', 'social', 'official', 'factcheck']);
 
+// Words of a question that describe the search, not the event. They do not decide whether a report is on topic.
+const SEARCH_WORDS = new Set(tokens('fact check video photo image fake news latest report casualties status update'));
 export function analyze(allItems, queryText = '') {
-  const qTokens = tokens(queryText);
+  const every = tokens(queryText); const core = every.filter((w) => !SEARCH_WORDS.has(w)); const qTokens = core.length >= 2 ? core : every;
   const news = allItems.filter((i) => NEWSY.has(i.kind)).map((item) => {
-    const text = `${headline(item.title)}`;
-    return { item, set: new Set(tokens(text)), rel: relevance(item, qTokens), credit: creditOf(item), numbers: numbersIn(`${item.title}. ${item.summary}`), denial: DENIAL.test(`${item.title} ${item.summary}`), hedge: HEDGE.test(`${item.title} ${item.summary}`), anon: ANON.test(`${item.title} ${item.summary}`), debunk: item.kind === 'factcheck' || DEBUNK.test(item.title), t: item.time ? Date.parse(item.time) : null };
+    const text = headline(item.title, item.outlet); const set = new Set(tokens(text)); const acts = ACTIONS.filter(([, re]) => re.test(item.title)).map(([k]) => k);
+    return { item, set, neg: NEGATED.test(item.title), denies: DENIAL.test(item.title), later: LATER.test(item.title), again: AGAIN.test(item.title), day: dayIn(item.title), target: new Set([...set].filter((w) => TARGETS.includes(w))), act: acts.length === 1 ? acts[0] : null, opinion: OPINION.test(item.title) || OPINION.test(item.url || ''), corrected: CORRECTED.test(item.title), rel: relevance(item, qTokens), credit: creditOf(item), numbers: numbersIn(`${item.title}. ${item.summary}`), denial: DENIAL.test(`${item.title} ${item.summary}`), hedge: HEDGE.test(`${item.title} ${item.summary}`), anon: ANON.test(`${item.title} ${item.summary}`), debunk: item.kind === 'factcheck' || DEBUNK.test(item.title) || CHECKERS.test(item.url || '') || CHECKERS.test(item.outlet.domain || ''), t: item.time ? Date.parse(item.time) : null };
   });
 
   // Same URL reported by two sources (for example GDELT and Google News) is one article.
   const byUrl = new Map(); const unique = [];
   for (const n of news) {
     const key = n.item.url ? n.item.url.replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, (m) => (/[?&](id|p|v|article|story)=/i.test(m) ? m : '')).replace(/\/$/, '') : n.item.id;
-    const sameHead = `${n.item.outlet.owner}|${[...n.set].sort().join(' ')}`;
+    const sameHead = `${n.item.outlet.owner}|${n.neg}|${[...n.set].sort().join(' ')}`;
     const prior = byUrl.get(key) || (n.item.kind === 'article' && n.set.size >= 4 ? byUrl.get(sameHead) : null);
     if (prior) {
       prior.also.push(n.item.source.name);
@@ -114,11 +150,16 @@ export function analyze(allItems, queryText = '') {
   const idf = (w) => Math.log(1 + total / (df.get(w) || 1));
   for (const n of unique) { n.norm = Math.sqrt([...n.set].reduce((s, w) => s + idf(w), 0)) || 1; n.full = qTokens.length >= 3 && qTokens.every((w) => n.set.has(w)); }
   const magnitude = (n) => n.numbers.find((x) => x.metric === 'Magnitude')?.value;
+  const looks = (a, b) => { let s = 0; for (const w of a.set) if (b.set.has(w)) s += idf(w); return s / (a.norm * b.norm); };
   const similarity = (a, b) => {
-    if (a.debunk !== b.debunk) return 0;
+    if (a.debunk !== b.debunk || a.later !== b.later) return 0;
     const ma = magnitude(a), mb = magnitude(b); if (ma && mb && Math.abs(ma - mb) > 0.6) return 0;
-    let s = 0; for (const w of a.set) if (b.set.has(w)) s += idf(w);
-    return s / (a.norm * b.norm);
+    const gap = a.t == null || b.t == null ? 0 : Math.abs(a.t - b.t) / 3600e3;
+    // Repeated notices use the same words. A different date in the title, or "new" a day later, means another one.
+    const apart = (a.day && b.day && a.day !== b.day) || (gap > 15 && a.again !== b.again) || (a.target.size && b.target.size && ![...a.target].some((w) => b.target.has(w))) || (a.act && b.act && a.act !== b.act);
+    // Words shared with the question are common in its own results, so rarity alone undervalues them. Three or more shared words of the question say both reports are about what was asked.
+    const asked = qTokens.filter((w) => a.set.has(w) && b.set.has(w)).length;
+    return (looks(a, b) + (asked >= 3 ? ASKED * Math.max(0, 1 - gap / 48) : 0)) * (apart ? 0.5 : 1);
   };
 
   const ordered = [...unique].sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
@@ -141,64 +182,75 @@ export function analyze(allItems, queryText = '') {
   const made = clusters.map((c) => ({ c, s: summarise(c.members) }));
   const near = (a, b) => a.t == null || b.t == null || Math.abs(a.t - b.t) < 72 * 3600e3;
   for (const x of made) {
-    const linked = []; const checks = [];
+    const linked = []; const checks = []; let close = false;
     for (const y of made) {
       if (x === y) continue;
       const xd = x.c.members.some((m) => m.debunk), yd = y.c.members.some((m) => m.debunk);
       const pairs = x.c.members.flatMap((m) => y.c.members.map((n) => [m, n])).filter(([m, n]) => near(m, n));
-      if (yd && !xd) { if (pairs.some(([m, n]) => overlap(m.set, n.set) >= 2)) checks.push(y); continue; }
+      if (yd && !xd) { if (pairs.some(([m, n]) => overlap(m.set, n.set) >= 2)) checks.push(y); close ||= pairs.some(([m, n]) => overlap(m.set, n.set) >= 3 && looks(m, n) >= RELATED); continue; }
       if (xd !== yd) continue;
       if (pairs.some(([m, n]) => (m.full && n.full) || (overlap(m.set, n.set) >= 2 && similarity(m, n) >= RELATED))) linked.push(y);
     }
     const mine = new Set(x.s.origins.filter(isNewsroom).map((o) => o.owner));
     const others = new Map(linked.flatMap((y) => y.s.origins.filter(isNewsroom)).filter((o) => !mine.has(o.owner)).map((o) => [o.owner, o.name]));
     x.s.related = { stories: linked.map((y) => y.s.id), newsrooms: [...others.values()] };
-    x.s.debunks = checks.map((y) => y.s.id);
-    if (others.size && ['single', 'partial', 'official', 'oneside', 'social', 'unrated'].includes(x.s.status)) x.s.reasons.push(`${others.size} other newsroom${others.size === 1 ? ' has' : 's have'} similar headlines that may describe the same event: ${[...others.values()].slice(0, 5).join(', ')}${others.size > 5 ? '…' : ''}. Open them to check.`);
+    x.s.debunks = checks.map((y) => y.s.id); x.s.checked = close;
+    if (others.size && ['single', 'partial', 'official', 'oneside', 'social', 'unrated', 'disputed', 'denial'].includes(x.s.status)) x.s.reasons.push(`${others.size} other newsroom${others.size === 1 ? ' has' : 's have'} similar headlines that may describe the same event: ${[...others.values()].slice(0, 5).join(', ')}${others.size > 5 ? '…' : ''}. Open them to check.`);
+    // One outlet's wording is not one outlet's story when others carry close matches. The label says so without counting them.
+    if (x.s.status === 'single' && others.size >= 2) { x.s.label = 'Similar reports elsewhere'; x.s.reasons = x.s.reasons.filter((r) => !r.startsWith('Treat as unconfirmed')); }
     if (checks.length) x.s.reasons.push(`${checks.length === 1 ? 'A fact-check covers' : `${checks.length} fact-checks cover`} false or mislabelled material on this subject. Read ${checks.length === 1 ? 'it' : 'them'} before trusting images or video.`);
   }
-  const stories = made.map((x) => x.s).sort((a, b) => b.rank - a.rank);
-  return { stories, counts: { items: news.length, unique: unique.length, stories: stories.length }, timeline: timeline(unique), queryTokens: qTokens };
+  const stories = made.map((x) => x.s).sort((a, b) => a.offTopic - b.offTopic || b.rank - a.rank);
+  // Words of the question that no report contains. "Raúl Castro convicted" finds plenty about him and nothing about a conviction.
+  const said = new Set(news.filter((n) => n.rel >= 0.5).flatMap((n) => [...wordsOf(`${n.item.title} ${n.item.summary}`)]));
+  const absent = said.size && qTokens.length > 1 ? [...new Set(String(queryText).match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || [])].filter((w) => { const t = tokens(w); return t.length && t.every((x) => qTokens.includes(x) && !said.has(x) && !SEARCH_WORDS.has(x)); }) : [];
+  return { stories, absent, counts: { items: news.length, unique: unique.length, stories: stories.length }, timeline: timeline(unique), queryTokens: qTokens };
 }
 
 function summarise(members) {
   // 1. Copies: near-identical headlines are one text, whoever hosts it.
   const texts = [];
   for (const m of members) {
-    const t = m.item.kind === 'article' ? texts.find((x) => x.kind === 'article' && (jaccard(x.set, m.set) >= 0.8 && m.set.size >= 4)) : null;
-    if (t) t.members.push(m); else texts.push({ kind: m.item.kind, set: m.set, members: [m] });
+    const t = m.item.kind === 'article' ? texts.find((x) => x.kind === 'article' && (x.neg === m.neg && jaccard(x.set, m.set) >= 0.8 && m.set.size >= 4)) : null;
+    if (t) t.members.push(m); else texts.push({ kind: m.item.kind, set: m.set, neg: m.neg, members: [m] });
   }
   // 2. Origins: a credited wire, else the owner. Copies share the credited or earliest non-republisher origin.
   const origins = new Map();
-  const put = (owner, m, why) => { if (!origins.has(owner)) origins.set(owner, { owner, name: ownerInfo(owner).name, tier: null, why, ids: [] }); origins.get(owner).ids.push(m.item.id); };
-  let uncredited = 0;
+  const put = (owner, m, why, name) => { if (!origins.has(owner)) origins.set(owner, { owner, name: null, names: new Set(), tier: null, why, ids: [], claim: false }); const o = origins.get(owner); o.ids.push(m.item.id); o.claim ||= !m.denies; if (name) o.names.add(name); };
+  let uncredited = 0; let opinions = 0;
   for (const t of texts) {
     const credited = t.members.map((m) => m.credit).find(Boolean);
     const wire = t.members.find((m) => m.item.outlet.tier === 'wire');
-    const lead = t.members.find((m) => !['aggregator', 'satire', 'nonnews', 'reference'].includes(m.item.outlet.tier));
-    const textOwner = credited || wire?.item.outlet.owner || (t.members.length > 1 && lead ? lead.item.outlet.owner : null);
+    // The best-known newsroom carrying a shared text stands for it, whoever posted first.
+    const standing = (m) => { const o = m.item.outlet; return isNewsroom(o) ? (o.core ? 0 : 1) : { official: 2, govfunded: 3, statemedia: 3, advocacy: 4, unrated: 5, social: 6 }[o.tier] ?? 9; };
+    const lead = [...t.members].sort((a, b) => standing(a) - standing(b)).find((m) => standing(m) < 9);
+    const shared = credited || (wire && { owner: wire.item.outlet.owner, name: wire.item.outlet.name }) || (t.members.length > 1 && lead ? { owner: lead.item.outlet.owner, name: lead.item.outlet.name } : null);
     for (const m of t.members) {
       const o = m.item.outlet;
-      if (textOwner) put(textOwner, m, credited ? 'credited in the text' : wire ? 'wire copy' : 'same text republished');
-      else if (m.credit) put(m.credit, m, 'credited in the text');
+      if (m.opinion) opinions += 1;
+      else if (shared) put(shared.owner, m, credited ? 'credited in the text' : wire ? 'wire copy' : 'same text republished', shared.name);
+      else if (m.credit) put(m.credit.owner, m, 'credited in the text', m.credit.name);
       else if (o.tier === 'aggregator') uncredited += 1;
-      else if (!['satire', 'nonnews', 'reference'].includes(o.tier)) put(m.item.kind === 'social' ? `social:${m.item.author || o.owner}` : o.owner, m, 'own report');
+      else if (!['satire', 'nonnews', 'reference'].includes(o.tier)) put(m.item.kind === 'social' ? `social:${m.item.author || o.owner}` : o.owner, m, 'own report', o.name);
     }
   }
   for (const o of origins.values()) {
     const own = members.find((m) => m.item.outlet.owner === o.owner && m.item.kind !== 'social');
     o.tier = o.owner.startsWith('social:') ? 'social' : own?.item.outlet.tier || outletFor(o.owner).tier;
+    o.core = members.some((m) => m.item.outlet.owner === o.owner && m.item.outlet.core) || Boolean(outletFor(o.owner).core) || o.why === 'credited in the text';
     if (o.owner === 'cu-state' && o.tier === 'unrated') o.tier = 'statemedia';
     if (o.owner.startsWith('social:')) o.name = o.owner.slice(7);
-    else if (own) o.name = ownerInfo(o.owner).name === o.owner ? own.item.outlet.name : ownerInfo(o.owner).name;
+    else { const group = ownerInfo(o.owner).name; o.name = o.names.size === 1 ? [...o.names][0] : group !== o.owner ? group : own?.item.outlet.name || [...o.names][0] || o.owner; }
+    delete o.names;
   }
   const list = [...origins.values()];
-  const independent = list.filter(isNewsroom);
+  const newsrooms = list.filter(isNewsroom); const independent = newsrooms.filter((o) => o.claim); const denying = newsrooms.filter((o) => !o.claim); // reports of a denial never support the claim
+  const known = independent.filter((o) => o.core);
   const official = list.filter((o) => o.tier === 'official');
   const interested = list.filter((o) => ['statemedia', 'govfunded', 'advocacy'].includes(o.tier));
   const social = list.filter((o) => o.tier === 'social');
   const unrated = list.filter((o) => o.tier === 'unrated');
-  const factchecks = members.filter((m) => m.item.kind === 'factcheck' || (m.debunk && (CHECKERS.test(m.item.url || '') || CHECKERS.test(m.item.outlet.domain || '') || m.credit === 'afp.com')));
+  const factchecks = members.filter((m) => m.item.kind === 'factcheck' || (m.debunk && (CHECKERS.test(m.item.url || '') || CHECKERS.test(m.item.outlet.domain || '') || m.item.outlet.tier === 'wire' || isNewsroom(m.item.outlet))));
   const satire = members.filter((m) => m.item.outlet.tier === 'satire');
 
   // 3. Conflicts
@@ -209,7 +261,7 @@ function summarise(members) {
     const distinct = [...new Set(vals.map((v) => v.value))].sort((a, b) => a - b);
     if (distinct.length > 1) conflicts.push({ metric, low: distinct[0], high: distinct.at(-1), values: vals.sort((a, b) => String(a.time).localeCompare(String(b.time))) });
   }
-  const denials = members.filter((m) => m.denial).map((m) => m.item.id);
+  const denials = members.filter((m) => m.denial).map((m) => m.item.id); const titled = members.filter((m) => m.denies).length;
   const hedged = members.filter((m) => m.hedge).length;
 
   // 4. Status
@@ -217,11 +269,17 @@ function summarise(members) {
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   if (satire.length === members.length) { status = 'satire'; label = 'Satire'; reasons.push('Every result is from a satire site.'); }
   else if (factchecks.length) { status = 'factchecked'; label = 'Fact-checked'; reasons.push(`${plural(factchecks.length, 'fact-check')} found. Read the rating and the exact claim it covers.`); }
-  else if (independent.length >= 3 || (independent.length >= 2 && official.length)) { status = 'strong'; label = 'Independently reported'; }
-  else if (independent.length === 2 || (independent.length === 1 && official.length)) { status = 'partial'; label = 'Partly corroborated'; }
-  else if (independent.length === 1) { status = 'single'; label = 'Single origin'; reasons.push('Treat as unconfirmed until a second newsroom or an official source reports it separately.'); }
+  else if (members.every((m) => m.opinion)) { status = 'unrated'; label = 'Opinion'; reasons.push('Opinion or editorial, not reporting.'); }
+  else if (titled === members.length) { status = 'denial'; label = 'Denial reported'; reasons.push('Every report here is of a denial. Find who made the claim being denied, and what they offered as evidence.'); }
+  else if (denying.length && denying.length >= independent.length) { status = 'disputed'; label = 'Disputed'; reasons.push(`Reported as denied by: ${denying.map((o) => o.name).slice(0, 5).join(', ')}. A denial and a claim are not two confirmations.`); }
+  // Small outlets often print agency copy without saying so, so numbers alone are not enough: two newsrooms known for their own reporting must be among them.
+  else if (independent.length >= 3 && known.length >= 2) { status = 'strong'; label = 'Independently reported'; }
+  else if (independent.length >= 3) { status = 'partial'; label = 'Partly corroborated'; reasons.push('Most of these outlets often republish agency stories without a credit, so they may share one source.'); }
+  else if (independent.length === 2) { status = 'partial'; label = 'Partly corroborated'; }
+  else if (independent.length === 1 && official.length) { status = 'official'; label = 'Official source and one newsroom'; reasons.push('The official source settles what it said or did itself. It does not independently confirm its own claims about others.'); }
+  else if (independent.length === 1) { status = 'single'; label = 'Single origin'; reasons.push('Treat as unconfirmed until a second newsroom reports it separately.'); }
   else if (official.length) { status = 'official'; label = 'Official statement only'; reasons.push('Confirms what the issuer says or did. Its claims about others still need checking.'); }
-  else if (interested.length) { status = 'oneside'; label = 'One side only'; reasons.push('Only state-controlled, government-funded or campaign outlets carry this.'); }
+  else if (interested.length && unrated.length < 3) { status = 'oneside'; label = 'One side only'; reasons.push(unrated.length ? 'Only state-controlled, government-funded or campaign outlets and unrated sites carry this.' : 'Only state-controlled, government-funded or campaign outlets carry this.'); }
   else if (social.length) { status = 'social'; label = 'Social posts only'; reasons.push('No newsroom or official source found carrying this.'); }
   else { status = 'unrated'; label = 'Unrated sources'; reasons.push('No outlet this dashboard recognises carries this. Check who runs these sites.'); }
   if (independent.length) reasons.unshift(`${plural(independent.length, 'separate newsroom origin')}: ${independent.map((o) => o.name).slice(0, 6).join(', ')}${independent.length > 6 ? '…' : ''}.`);
@@ -231,6 +289,8 @@ function summarise(members) {
   const copies = members.length - texts.length;
   if (copies > 0) reasons.push(`${plural(copies, 'result')} ${copies === 1 ? 'repeats' : 'repeat'} another result’s text and ${copies === 1 ? 'does' : 'do'} not count as separate confirmation.`);
   if (uncredited) reasons.push(`${plural(uncredited, 'republished copy').replace(/copys$/, 'copies')} with no visible original source.`);
+  if (opinions) reasons.push(`${plural(opinions, 'opinion piece')} not counted as reporting.`);
+  const corrected = members.filter((m) => m.corrected); if (corrected.length) reasons.push(`${plural(corrected.length, 'result')} ${corrected.length === 1 ? 'is marked as a correction or revision' : 'are marked as corrections or revisions'}: ${corrected.map((m) => m.item.outlet.name).slice(0, 4).join(', ')}. Use the corrected figure.`);
   if (hedged) reasons.push(`${plural(hedged, 'result')} ${hedged === 1 ? 'uses' : 'use'} hedged wording such as “reportedly” or “alleged”.`);
   const anon = members.filter((m) => m.anon).length;
   if (anon) reasons.push(`${plural(anon, 'result')} ${anon === 1 ? 'rests' : 'rest'} on unnamed officials or sources.`);
@@ -241,19 +301,19 @@ function summarise(members) {
   const earliest = (exact.length ? exact : dated).reduce((a, m) => (!a || m.t < a.t ? m : a), null);
   const latest = dated.reduce((a, m) => (!a || m.t > a.t ? m : a), null);
   const order = ['wire', 'official', 'established', 'specialist', 'local', 'govfunded', 'statemedia', 'advocacy', 'unrated', 'reference', 'aggregator', 'social', 'nonnews', 'satire'];
-  const lead = [...members].sort((a, b) => b.rel - a.rel || order.indexOf(a.item.outlet.tier) - order.indexOf(b.item.outlet.tier) || (b.t ?? 0) - (a.t ?? 0))[0];
+  const lead = [...members].sort((a, b) => a.denies - b.denies || a.opinion - b.opinion || b.rel - a.rel || order.indexOf(a.item.outlet.tier) - order.indexOf(b.item.outlet.tier) || (b.t ?? 0) - (a.t ?? 0))[0];
   const rel = Math.max(...members.map((m) => m.rel));
   const recency = latest ? Math.exp(-(Date.now() - latest.t) / (48 * 3600e3)) : 0.2;
   return {
-    id: lead.item.id, headline: headline(lead.item.title) || lead.item.title, lang: lead.item.lang, status, label, reasons,
+    id: lead.item.id, headline: shownTitle(lead.item), lang: lead.item.lang, status, label, reasons,
     origins: list, independent: independent.length, anonymous: anon, outlets: outlets.size, results: members.length, copies,
-    conflicts, denials: denials.length && denials.length < members.length ? denials : [], allDenial: denials.length === members.length && members.length > 0,
+    conflicts, denials: denials.length && denials.length < members.length ? denials : [],
     earliest: earliest && { time: earliest.item.time, id: earliest.item.id, outlet: earliest.item.outlet.name, timeKind: earliest.item.timeKind, dateOnly: earliest.item.dateOnly },
-    latest: latest && { time: latest.item.time, id: latest.item.id },
+    latest: latest && { time: latest.item.time, id: latest.item.id, dateOnly: Boolean(latest.item.dateOnly) },
     tiers: Object.fromEntries(Object.keys(TIERS).map((t) => [t, members.filter((m) => m.item.outlet.tier === t).length]).filter(([, n]) => n)),
     relevance: rel, offTopic: rel < 0.5,
     items: members.map((m) => m.item.id), alsoIn: Object.fromEntries(members.filter((m) => m.also.length).map((m) => [m.item.id, [...new Set(m.also)]])),
-    rank: rel * 3 + Math.log2(1 + independent.length * 2 + official.length + members.length * 0.3) + recency * 1.5 - (['social', 'unrated', 'satire'].includes(status) ? 1.5 : 0),
+    rank: rel * 3 + Math.log2(1 + independent.length * 2 + official.length + members.length * 0.3) + recency * 1.5 - (['social', 'unrated', 'satire'].includes(status) ? 1.5 : 0) - (members.every((m) => m.opinion) ? 1.5 : 0),
   };
 }
 

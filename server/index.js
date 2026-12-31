@@ -3,8 +3,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { ROOT, getSettings, keyStatus, setKey, updateSettings } from './config.js';
-import { SourceError, healthReport, redact } from './fetcher.js';
+import { ROOT, getSettings, keyStatus, setKey, storageProblems, updateSettings } from './config.js';
+import { instanceId, openRunning, claim } from './instance.js';
+import { SourceError, healthReport, pruneCache, redact } from './fetcher.js';
 import { investigate, layers, panels, runLayer, runPanel, sourceList } from './engine.js';
 import { TYPES, detect } from './entity.js';
 import { TIERS } from './outlets.js';
@@ -38,7 +39,8 @@ function sse(req, res) {
 }
 
 const routes = [
-  ['GET', /^\/api\/meta$/, async () => ({ types: TYPES, tiers: TIERS, desks: listDesks(), panels: panels(), layers: layers(), settings: getSettings(), aiReady: aiReady() })],
+  ['GET', /^\/api\/meta$/, async () => ({ types: TYPES, tiers: TIERS, desks: listDesks(), panels: panels(), layers: layers(), settings: getSettings(), aiReady: aiReady(), problems: storageProblems() })],
+  ['GET', /^\/api\/ping$/, async () => ({ app: 'situation-desk', instance: instanceId })],
   ['GET', /^\/api\/detect$/, async (m, q) => { const d = detect(q.get('q')); return { type: d.type, why: d.why, ids: d.ids }; }],
   ['GET', /^\/api\/sources$/, async () => ({ sources: sourceList(), health: healthReport() })],
   ['GET', /^\/api\/panel\/([\w-]+)$/, async (m, q, b, sig) => runPanel(m[1], q.get('desk'), sig)],
@@ -64,7 +66,7 @@ const routes = [
   ['PUT', /^\/api\/cases\/([\w-]+)\/evidence\/([\w-]+)$/, async (m, q, b) => store.updateEvidence(m[1], m[2], b)],
   ['DELETE', /^\/api\/cases\/([\w-]+)\/evidence\/([\w-]+)$/, async (m) => { store.removeEvidence(m[1], m[2]); return { deleted: true }; }],
   ['GET', /^\/api\/watches$/, async () => ({ watches: store.listWatches() })],
-  ['POST', /^\/api\/watches$/, async (m, q, b) => { const w = store.createWatch(b); watch.runWatch(w).catch((e) => { w.lastError = redact(e.message); store.saveWatches(); }); return { id: w.id }; }],
+  ['POST', /^\/api\/watches$/, async (m, q, b) => { const w = store.createWatch(b); watch.runWatch(w).catch((e) => { w.lastError = redact(e.message); try { store.saveWatches(); } catch (err) { console.error(redact(err.message)); } }); return { id: w.id }; }],
   ['PUT', /^\/api\/watches\/([\w-]+)$/, async (m, q, b) => { store.updateWatch(m[1], b); return { ok: true }; }],
   ['DELETE', /^\/api\/watches\/([\w-]+)$/, async (m) => { store.deleteWatch(m[1]); return { deleted: true }; }],
   ['POST', /^\/api\/brief$/, async (m, q, b, sig) => {
@@ -127,6 +129,7 @@ export function createServer({ port }) {
       return send(res, 200, data, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP, 'cache-control': rel.startsWith('vendor/') ? 'max-age=86400' : 'no-cache' });
     } catch (e) {
       if (res.headersSent) return res.end();
+      if (e instanceof store.Conflict) return send(res, 409, { error: e.message, kind: 'conflict', current: { notes: e.current.notes, question: e.current.question } });
       if (e instanceof store.NotFound) return send(res, 404, { error: e.message });
       if (e instanceof SourceError) return send(res, e.kind === 'bad-input' || e.kind === 'needs-key' ? 400 : 502, { error: redact(e.message), kind: e.kind });
       if (e instanceof URIError) return send(res, 400, 'Bad address');
@@ -137,14 +140,19 @@ export function createServer({ port }) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.join(ROOT, 'server', 'index.js')) {
   const wanted = Number(process.env.PORT) || 4747; let actual = wanted;
+  const show = (address) => { if (process.env.NO_OPEN) return; const [cmd, args] = process.platform === 'darwin' ? ['open', [address]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', address]] : ['xdg-open', [address]]; spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); };
+  // Two copies on one data folder would overwrite each other's cases, so a second start opens the first.
+  const already = (port) => { console.log(`\n  Situation Desk is already running at http://localhost:${port}\n`); show(`http://localhost:${port}`); setTimeout(() => process.exit(0), 300); };
+  process.on('unhandledRejection', (e) => console.error(redact(e?.stack || e)));
+  const running = await openRunning();
   const server = createServer({ port: () => actual });
   let tries = 0;
-  server.on('error', (e) => { if (e.code === 'EADDRINUSE' && tries < 10) { tries += 1; actual = wanted + tries; server.listen(actual, '127.0.0.1'); } else { console.error(`Could not start: ${e.message}`); process.exit(1); } });
+  server.on('error', async (e) => { if (e.code === 'EADDRINUSE' && await openRunning(actual)) already(actual); else if (e.code === 'EADDRINUSE' && tries < 10) { tries += 1; actual = wanted + tries; server.listen(actual, '127.0.0.1'); } else { console.error(`Could not start: ${e.message}`); process.exit(1); } });
   server.on('listening', () => {
     const address = `http://localhost:${actual}`;
     console.log(`\n  Situation Desk is running at ${address}\n  Keep this window open while you use it. Press Ctrl+C to stop.\n`);
-    watch.startWatching();
-    if (!process.env.NO_OPEN) { const [cmd, args] = process.platform === 'darwin' ? ['open', [address]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', address]] : ['xdg-open', [address]]; spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); }
+    claim(actual); pruneCache(); watch.startWatching(); show(address);
+    for (const p of storageProblems()) console.log(`  ${p.text}\n  The damaged file is kept at ${p.kept}\n`);
   });
-  server.listen(actual, '127.0.0.1');
+  if (running) already(running); else server.listen(actual, '127.0.0.1');
 }

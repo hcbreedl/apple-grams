@@ -80,16 +80,24 @@ function candidates(text) {
 const pointPlace = (lat, lon) => ({ name: `${lat}, ${lon}`, lat, lon, bbox: [lon - 1.5, Math.max(-90, lat - 1.5), lon + 1.5, Math.min(90, lat + 1.5)], country: null, level: 'point' });
 const fromCountry = (c) => ({ name: c.name, lat: c.lat, lon: c.lon, bbox: c.bbox, country: c.iso2, level: 'country' });
 
+// Kinds of place a news question can be about. "Collapse" is also a shop in Ottawa, and "Regla" a street in many cities.
+const AREAS = /^(city|town|village|hamlet|suburb|neighbourhood|quarter|city district|borough|municipality|county|state|province|region|state district|district|department|island|islet|archipelago|peninsula|cape|sea|ocean|strait|channel|bay|gulf|country|territory|locality|volcano|mountain range|desert|harbour|port|military|aeroway|aerodrome)$/;
+/** Is a place found by guessing from the question's words the one meant? It must be in the country the question names, and a real area unless the text says "in" or "near" it. */
+function fitsGuess(hit, words, q, named) {
+  if (q.place?.country && hit.country !== q.place.country) return false;
+  if (hit.kind && !AREAS.test(hit.kind) && !(named && q.place?.country)) return false;
+  return /^\p{Lu}/u.test(words) || (hit.importance ?? 0.5) >= 0.4; // a word without a capital must be a well-known place
+}
 /** Where the question is about: { name, lat, lon, bbox, country, level, note } or null. Says in `note` when it had to work the place out. */
 export async function locate(q, find = geocodePlace) {
   if (q.ids?.lat != null) return q.place || pointPlace(q.ids.lat, q.ids.lon);
   const xy = q.text.match(COORDS);
   if (xy && Math.abs(xy[1]) <= 90 && Math.abs(xy[2]) <= 180) return pointPlace(Number(xy[1]), Number(xy[2]));
   if (q.type === 'place' && q.place) return q.place;
-  let failed = null;
+  let failed = null; const named = namedSpot(q.text);
   for (const words of candidates(q.text)) {
     const c = countryByName(words); if (c) return fromCountry(c);
-    try { const [hit] = await find(words, 1); if (hit) return { ...hit, note: `Place taken from your words: ${hit.name}. If that is wrong, search for the place itself.` }; } catch (e) { failed = e; }
+    try { const hit = (await find(words, 6)).find((h) => fitsGuess(h, words, q, words === named)); if (hit) return { ...hit, note: `Place taken from your words: ${hit.name}. If that is wrong, search for the place itself.` }; } catch (e) { failed = e; }
   }
   if (q.place) return q.place;
   const d = q.desk; const said = fold(q.text);
@@ -131,7 +139,7 @@ export function parsePlaces(json) {
     return {
       name: cleanText(p.display_name || p.name).slice(0, 160), lat, lon, bbox: b.length === 4 && b.every(Number.isFinite) ? [b[2], b[0], b[3], b[1]] : [lon - 0.05, lat - 0.05, lon + 0.05, lat + 0.05],
       country: p.address?.country_code ? p.address.country_code.toUpperCase() : null, level: kind === 'country' ? 'country' : 'place',
-      kind: cleanText(kind).replace(/_/g, ' '), osm: ['node', 'way', 'relation'].includes(p.osm_type) && p.osm_id ? `https://www.openstreetmap.org/${p.osm_type}/${p.osm_id}` : null,
+      importance: num(p.importance), kind: cleanText(kind).replace(/_/g, ' '), osm: ['node', 'way', 'relation'].includes(p.osm_type) && p.osm_id ? `https://www.openstreetmap.org/${p.osm_type}/${p.osm_id}` : null,
     };
   });
 }

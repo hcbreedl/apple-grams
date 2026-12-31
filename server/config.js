@@ -10,20 +10,36 @@ fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const KEYS_FILE = path.join(DATA_DIR, 'keys.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
+// Damaged files found at start-up, shown in the page so a loss is never silent.
+const damaged = [];
+export const storageProblems = () => [...damaged];
+const parse = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 export function readJSON(file, fallback) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-    if (e.code !== 'ENOENT') {
-      // Never silently discard the user's data: keep the unreadable file aside.
-      try { fs.copyFileSync(file, `${file}.corrupt-${Date.now()}`); } catch { /* nothing to keep */ }
-    }
-    return structuredClone(fallback);
+  try { return parse(file); } catch (e) {
+    const backup = (() => { try { return parse(`${file}.bak`); } catch { return null; } })();
+    if (e.code === 'ENOENT') return backup ?? structuredClone(fallback);
+    // Never silently discard the user's data: keep the unreadable file aside and say so.
+    const kept = `${file}.corrupt-${Date.now()}`; try { fs.renameSync(file, kept); } catch { /* cannot be moved, so it stays where it is */ }
+    const name = path.basename(file, '.json');
+    damaged.push({ file: path.basename(file), kept, text: backup ? `The saved ${name} file was damaged. The previous version was restored, so the last change may be missing.` : `The saved ${name} file was damaged and could not be read, so it starts empty.` });
+    if (backup) try { writeJSON(file, backup, { keepBackup: false }); } catch { /* reported on the next save */ }
+    return backup ?? structuredClone(fallback);
   }
 }
 
-export function writeJSON(file, value) {
+/** Writes a whole new file, then swaps it in. The previous version stays as .bak unless told otherwise. */
+export function writeJSON(file, value, { keepBackup = true } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
+    if (keepBackup) { if (fs.existsSync(file)) fs.renameSync(file, `${file}.bak`); } else fs.rmSync(`${file}.bak`, { force: true });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    if (['ENOSPC', 'EDQUOT'].includes(e.code)) throw new Error('Not saved: this computer’s disk is full. Free some space, then try again.');
+    if (['EACCES', 'EPERM', 'EROFS'].includes(e.code)) throw new Error(`Not saved: this computer does not allow writing to ${path.dirname(file)}.`);
+    throw e;
+  }
 }
 
 // Every optional key a connector may ask for. `signup` is shown in Settings.
@@ -34,8 +50,8 @@ let keys = readJSON(KEYS_FILE, {});
 export function getKey(name) { return (process.env[name] || keys[name] || '').trim(); }
 export function setKey(name, value) {
   if (!Object.hasOwn(KEY_DEFS, name)) throw new Error('Unknown key name');
-  if (value) keys[name] = String(value).trim(); else delete keys[name];
-  writeJSON(KEYS_FILE, keys);
+  const next = { ...keys }; if (value) next[name] = String(value).trim(); else delete next[name];
+  writeJSON(KEYS_FILE, next, { keepBackup: false }); keys = next; // a removed key must not live on in a backup
 }
 export function keyStatus() {
   return Object.entries(KEY_DEFS).map(([name, d]) => ({

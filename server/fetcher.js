@@ -2,7 +2,10 @@
 // size limits, and an honest health record for every source.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { XMLParser } from 'fast-xml-parser';
@@ -14,7 +17,7 @@ fs.mkdirSync(CACHE_DIR, { recursive: true, mode: 0o700 });
 
 // Minimum gap between requests to the same host, in ms. Connectors can add entries.
 export const HOST_PACING = { default: 150 };
-const hosts = new Map();
+const lastStart = new Map(); const queues = new Map(); // per host: when the last request began, and who is waiting
 const memory = new Map(); // key -> { body, fetchedAt, status, headers }
 const inflight = new Map();
 const MEMORY_LIMIT = 400;
@@ -42,12 +45,21 @@ export function recordHealth(id, ok, detail = {}) {
 export function healthReport() { return Object.fromEntries(health); }
 
 // ---------- pacing ----------
+/** Waits for this host's turn. A cancelled request gives its place back instead of holding up the next one. */
 async function takeSlot(host, signal) {
-  const gap = HOST_PACING[host] ?? HOST_PACING.default;
-  const now = Date.now();
-  const at = Math.max(now, hosts.get(host) || 0);
-  hosts.set(host, at + gap);
-  if (at > now) await sleep(at - now, signal);
+  const gap = HOST_PACING[host] ?? HOST_PACING.default; const before = queues.get(host) || Promise.resolve();
+  let release; const mine = new Promise((r) => { release = r; }); const tail = before.then(() => mine); queues.set(host, tail);
+  tail.then(() => { if (queues.get(host) === tail) queues.delete(host); });
+  try {
+    await untilAborted(before, signal);
+    const wait = (lastStart.get(host) || 0) + gap - Date.now(); if (wait > 0) await sleep(wait, signal);
+    if (signal?.aborted) throw signal.reason;
+    lastStart.set(host, Date.now());
+  } catch (e) { throw e?.name === 'TimeoutError' ? new SourceError('There was no time left to ask this source, because earlier requests to it were still waiting. Try again in a moment.', 'busy') : e; } finally { release(); }
+}
+function untilAborted(promise, signal) {
+  if (!signal) return promise; if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => { const stop = () => reject(signal.reason); signal.addEventListener('abort', stop, { once: true }); promise.then(() => { signal.removeEventListener('abort', stop); resolve(); }); });
 }
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -124,6 +136,13 @@ export function forget(keys) {
     (writes.get(key) || Promise.resolve()).then(() => dropped.has(key) && fs.promises.unlink(path.join(CACHE_DIR, key))).catch(() => {}).finally(() => dropped.delete(key));
   }
 }
+/** Keeps the saved copies on disk within bounds: nothing older than 45 days, and at most 400 MB, newest first. */
+export async function pruneCache({ days = 45, bytes = 400e6 } = {}) {
+  const files = []; for (const f of await fs.promises.readdir(CACHE_DIR).catch(() => [])) { const p = path.join(CACHE_DIR, f); const st = await fs.promises.stat(p).catch(() => null); if (st?.isFile()) files.push({ p, t: st.mtimeMs, n: st.size, tmp: f.endsWith('.tmp') }); }
+  let total = 0; let removed = 0;
+  for (const f of files.sort((a, b) => b.t - a.t)) { total += f.n; if (total > bytes || Date.now() - f.t > days * 864e5 || (f.tmp && Date.now() - f.t > 3600e3)) { await fs.promises.unlink(f.p).catch(() => {}); removed += 1; } }
+  return removed;
+}
 async function recall(key, persist) {
   if (memory.has(key)) return memory.get(key);
   if (!persist || dropped.has(key)) return null;
@@ -140,7 +159,7 @@ async function readLimited(res, maxBytes) {
   if (!res.body) return Buffer.alloc(0);
   for await (const chunk of res.body) {
     size += chunk.length;
-    if (size > maxBytes) { await res.body.cancel?.().catch(() => {}); throw new SourceError(`Response is larger than ${Math.round(maxBytes / 1e6)} MB.`, 'too-large'); }
+    if (size > maxBytes) { if (res.body.destroy) res.body.destroy(); else await res.body.cancel?.().catch(() => {}); throw new SourceError(`Response is larger than ${Math.round(maxBytes / 1e6)} MB.`, 'too-large'); }
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -156,10 +175,11 @@ function describeStatus(status) {
 
 async function attempt(url, opts) {
   const host = new URL(url).host;
+  await takeSlot(host, opts.signal);
+  // The clock starts when the source is asked, not while waiting for a turn.
   const timeout = AbortSignal.timeout(opts.timeout || 15000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-  await takeSlot(host, opts.signal);
-  const res = await fetch(url, {
+  const res = await (opts.publicOnly ? publicFetch : fetch)(url, {
     method: opts.method || 'GET', body: opts.body, signal, redirect: opts.redirect || 'follow',
     headers: { 'user-agent': USER_AGENT, accept: '*/*', ...(opts.headers || {}) },
   });
@@ -173,6 +193,18 @@ async function attempt(url, opts) {
   }
   const body = await readLimited(res, opts.maxBytes || 12_000_000);
   return { body, status: res.status, headers: Object.fromEntries(res.headers), finalUrl: res.url, fetchedAt: new Date().toISOString() };
+}
+
+const PROXIED = Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
+/** Connects only to an address that was checked as public, so a name cannot point somewhere else between the check and the connection. */
+async function publicFetch(url, { headers, signal }) {
+  if (PROXIED) return fetch(url, { headers, signal, redirect: 'manual' }); // the proxy makes the connection
+  const checked = (host, o, cb) => dns.lookup(host, { ...o, all: true }).then((all) => { if (!all.length || all.some((a) => isPrivateAddress(a.address))) return cb(new SourceError('That address resolves to a private network and is blocked.', 'bad-input')); return o.all ? cb(null, all) : cb(null, all[0].address, all[0].family); }, cb);
+  const res = await new Promise((resolve, reject) => { (url.startsWith('https:') ? https : http).get(url, { headers: { ...headers, 'accept-encoding': 'gzip, deflate, br' }, signal, lookup: checked, agent: false }, resolve).on('error', (e) => reject(e.cause instanceof SourceError ? e.cause : signal.aborted ? signal.reason : e)); });
+  const open = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress }[String(res.headers['content-encoding'] || '').toLowerCase()];
+  const body = open ? res.pipe(open()) : res; if (open) res.on('error', (e) => body.destroy(e));
+  const flat = Object.entries(res.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : v]);
+  return { ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, headers: new Headers(flat), url, body };
 }
 
 function normaliseError(e) {
@@ -228,7 +260,7 @@ export async function getUserURL(raw, opts = {}) {
   let url = (await assertPublicURL(raw)).href;
   const hops = [];
   for (let i = 0; i < 6; i += 1) {
-    const r = await get(url, { ...opts, redirect: 'manual', okStatuses: [301, 302, 303, 307, 308], noStore: true, ttl: 0, staleFor: 0 });
+    const r = await get(url, { ...opts, redirect: 'manual', okStatuses: [301, 302, 303, 307, 308], noStore: true, ttl: 0, staleFor: 0, publicOnly: true });
     hops.push({ url, status: r.status });
     if (r.status < 300 || r.status >= 400 || !r.headers.location) return { ...r, finalUrl: url, hops };
     url = (await assertPublicURL(new URL(r.headers.location, url).href)).href;
@@ -238,9 +270,10 @@ export async function getUserURL(raw, opts = {}) {
 
 const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', textNodeName: '#text', trimValues: true, parseTagValue: false, parseAttributeValue: false, processEntities: true, htmlEntities: true });
 
-function decode(entry) {
+export function decode(entry) {
   const ct = entry.headers['content-type'] || '';
   let charset = (ct.match(/charset=["']?([\w-]+)/i) || [])[1];
+  if (!charset) charset = (entry.body.subarray(0, 4096).toString('latin1').match(/<meta[^>]{0,200}charset=["']?([\w-]+)/i) || [])[1];
   if (!charset) charset = (entry.body.subarray(0, 300).toString('latin1').match(/encoding=["']([\w-]+)["']/i) || [])[1];
   try { return new TextDecoder(charset || 'utf-8').decode(entry.body); } catch { return entry.body.toString('utf8'); }
 }

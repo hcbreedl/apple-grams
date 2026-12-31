@@ -9,7 +9,7 @@ export const KINDS = ['article', 'social', 'official', 'factcheck', 'event', 'al
 export const TIME_KINDS = { published: 'Published', indexed: 'First indexed', observed: 'Observed', updated: 'Updated', issued: 'Issued', occurred: 'Occurred', filed: 'Filed', listed: 'Listed', posted: 'Posted', effective: 'Effective', captured: 'Captured' };
 
 export function makeItem(connector, f, meta = {}) {
-  const url = /^https?:\/\//i.test(f.url || '') ? f.url : null;
+  let url = null; if (/^https?:\/\//i.test(f.url || '')) try { url = new URL(f.url).href; } catch { /* not an address */ }
   const time = toISO(f.time);
   const future = time && Date.parse(time) > Date.now() + 15 * 60e3 && !['effective'].includes(f.timeKind) && !f.allowFuture;
   const lat = f.lat == null || f.lat === '' ? null : Number(f.lat), lon = f.lon == null || f.lon === '' ? null : Number(f.lon);

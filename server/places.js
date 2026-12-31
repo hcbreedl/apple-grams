@@ -24,11 +24,21 @@ for (const c of COUNTRIES) for (const [n, w] of [[c.capital, 2], [c.dem, 1]]) { 
 for (const [cc, names] of Object.entries(CITIES)) { const c = COUNTRIES.find((x) => x.iso2 === cc); for (const n of names) if (c && !byName.has(fold(n))) hints.set(fold(n), [c, 2]); }
 const GIVEN = /^(Michael|Mike|Vernon|Barbara|Hamilton|Jim|Dorothy|Mark|Louis|Robert|Neil|Melania|Eddie|Steve|Montell|Luis|Alex|DeAndre)$/;
 const HAPPENS_IN = /\b(?:in|on|at|near|off|over|against|across|strikes?|struck|attacks?|attacked|bombs?|bombed|hits?|invades?|invaded|en|sobre|contra|ataca|ataco|bombardea)\s+(?:the\s+|la\s+|el\s+)?$/;
+// Towns, states and people that share a country's or a foreign city's name.
+const US_STATES = new Set(['alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new york', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'west virginia', 'wisconsin', 'wyoming', 'ontario', 'illinois', 'tx', 'ga', 'va', 'oh', 'nm']);
+const NOT_COUNTRIES = new Set(['new mexico', 'cuba gooding', 'paris hilton', 'paris jackson', 'jordan peterson', 'jordan peele', 'jordan spieth', 'jordan henderson', 'chad wolf', 'israel adesanya', 'west georgia', 'south georgia', 'georgia southern', 'georgia tech', 'georgia state', 'lebanon county', 'peru indiana', 'china lake', 'panama city beach', 'panama city florida']);
+const US_GEORGIA = /\b(?:atlanta|savannah|augusta|fulton|dekalb|macon|kemp|ossoff|warnock|raffensperger|gop|republicans?|democrats?|senate|senator|governor|runoff|primary|ballots?|legislature|house district|secretary of state|sheriff|county|bulldogs)\b/i;
+const THE_COUNTRY = /\b(?:tbilisi|batumi|abkhazia|south ossetia|ivanishvili|georgian dream|kobakhidze|caucasus|russian?|eu)\b/i;
 /** Every country a sentence points to, best first. A place the event happened in beats the country that did it. */
 export function countriesIn(text, desk) {
   const words = [...String(text).matchAll(/[\p{L}\p{N}]+(?:[.'’][\p{L}\p{N}]+)*\.?/gu)].map((m) => ({ w: fold(m[0]).replace(/\.$/, ''), raw: m[0], at: m.index })); const found = [];
   for (let i = 0; i < words.length; i += 1) for (let n = Math.min(4, words.length - i); n >= 1; n -= 1) {
     const k = words.slice(i, i + n).map((x) => x.w).join(' '); const own = byName.get(k); const hint = own ? null : hints.get(k); if (!own && !hint) continue;
+    if (i && NOT_COUNTRIES.has(`${words[i - 1].w} ${k}`)) continue; // New Mexico
+    if (NOT_COUNTRIES.has(words.slice(i, i + 2).map((x) => x.w).join(' ')) || NOT_COUNTRIES.has(words.slice(i, i + 3).map((x) => x.w).join(' '))) { i += 1; break; }
+    // "Paris, Texas" and "Moscow, Idaho" are in the United States.
+    const next = words[i + n]?.w; const next2 = `${next} ${words[i + n + 1]?.w}`; if (words[i + n] && !US_STATES.has(k) && k !== 'georgia' && (US_STATES.has(next) || US_STATES.has(next2)) && !/[.;:]/.test(text.slice(words[i].at, words[i + n].at)) && (next !== 'georgia' || !THE_COUNTRY.test(text)) && /^[A-Z]/.test(words[i + n].raw) && hint) { i += n; break; }
+    if (k === 'georgia' && US_GEORGIA.test(text) && !THE_COUNTRY.test(text)) continue;
     if (k === 'polish' && words[i].raw[0] !== 'P') continue; // the verb
     if (/^(jordan|chad|georgia|israel)$/.test(k) && i > 0 && GIVEN.test(words[i - 1].raw)) continue; // Michael Jordan
     const c = own || hint[0]; let score = own ? 3 : hint[1]; if (HAPPENS_IN.test(fold(text.slice(0, words[i].at)))) score += 3; if (c.iso2 === 'US') score -= 2; if (desk?.countries?.includes(c.iso2)) score += 2;

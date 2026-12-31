@@ -12,7 +12,9 @@ It runs on your computer. Nothing is uploaded except the searches themselves, wh
 
 It opens at <http://localhost:4747>. Keep the terminal window open while you use it.
 
-If a Mac refuses to open `start.command`, right-click it and choose Open.
+If a Mac refuses to open `start.command`, open System Settings, then Privacy & Security, and choose Open Anyway.
+
+Starting it twice is safe: the second start opens the copy that is already running.
 
 **First run:** `npm run check:sources` asks every source one real question and lists any that do not answer.
 
@@ -32,7 +34,10 @@ If a Mac refuses to open `start.command`, right-click it and choose Open.
 ## How to read a result
 
 - **Separate newsroom origins** is the number that matters. Forty copies of one wire story count as one.
-- **Independently reported** means three separate newsrooms, or two plus an official source. It does not mean "true".
+- **Independently reported** means at least three separate newsrooms, two of them known for their own reporting. It does not mean "true".
+- **Partly corroborated** means two newsrooms, or several small ones whose own sourcing is unknown.
+- **Similar reports elsewhere** means the same event may be covered under another heading on the page.
+- **Not in any report** lists words from your question that no report contains. That part of the claim may be wrong.
 - **One side only** means state media, government-funded or campaign outlets alone carry it.
 - **Possibly the same event** lists reports that look related but are not counted, because headlines alone could not settle it.
 - **Failed** is never the same as **nothing found**. A source that failed was not checked.
@@ -43,6 +48,10 @@ The labels come from fixed rules applied to headlines and summaries. They can gr
 ## Free keys
 
 Most sources need no key. The rest say "needs a key" until you add one. Settings lists what each key adds and where to get it. Keys are stored in `data/` on your computer and never shown again.
+
+## Your saved work
+
+Cases, desks and watches are files in `data/`. Copy that folder to back them up. The last version of each file is kept beside it, so a damaged file is restored and you are told. Notes are also held in the browser until they are saved.
 
 ## AI briefs (optional)
 

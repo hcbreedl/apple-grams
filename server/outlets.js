@@ -1,5 +1,7 @@
 // Who is behind a web address. This describes ownership and role, not whether a given story is true.
 // `owner` groups outlets that speak for the same organisation, so they count as ONE origin.
+import { MORE, OWNER_NAMES } from './outlets-more.js';
+
 export const TIERS = {
   official: { label: 'Official', help: 'A government body, agency, court or organisation speaking for itself. Authoritative about its own acts and statements, and an interested party about everything else.' },
   wire: { label: 'Wire service', help: 'News agencies whose reports are republished by many outlets.' },
@@ -18,7 +20,7 @@ export const TIERS = {
 };
 
 const D = new Map();
-function add(tier, list, extra = {}) { for (const [domain, name, more] of list) D.set(domain, { name, tier, owner: domain, ...extra, ...(more || {}) }); }
+function add(tier, list, extra = {}) { for (const [domain, name, more] of list) D.set(domain, { name, tier, owner: domain, core: true, ...extra, ...(more || {}) }); }
 
 add('wire', [
   ['apnews.com', 'Associated Press', { country: 'US' }], ['reuters.com', 'Reuters', { country: 'GB' }], ['afp.com', 'Agence France-Presse', { country: 'FR' }],
@@ -56,10 +58,10 @@ add('specialist', [
   ['lawfaremedia.org', 'Lawfare'], ['scotusblog.com', 'SCOTUSblog'], ['justsecurity.org', 'Just Security'], ['courthousenews.com', 'Courthouse News'], ['hrw.org', 'Human Rights Watch', { tier: 'advocacy' }], ['amnesty.org', 'Amnesty International', { tier: 'advocacy' }],
 ]);
 add('govfunded', [
-  ['voanews.com', 'Voice of America', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government' }], ['rferl.org', 'RFE/RL', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government' }], ['martinoticias.com', 'Martí Noticias', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government to broadcast to Cuba' }],
+  ['voanews.com', 'Voice of America', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government' }], ['rferl.org', 'RFE/RL', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government' }], ['radiotelevisionmarti.com', 'Martí Noticias', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government to broadcast to Cuba' }], ['martinoticias.com', 'Martí Noticias', { country: 'US', owner: 'us-gov-media', note: 'Funded by the US government to broadcast to Cuba' }],
 ]);
 add('statemedia', [
-  ['rt.com', 'RT', { country: 'RU', owner: 'ru-state' }], ['sputnikglobe.com', 'Sputnik', { country: 'RU', owner: 'ru-state' }], ['noticiaslatam.lat', 'Sputnik Mundo', { country: 'RU', owner: 'ru-state' }], ['tass.com', 'TASS', { country: 'RU', owner: 'ru-state' }], ['tass.ru', 'TASS', { country: 'RU', owner: 'ru-state' }], ['ria.ru', 'RIA Novosti', { country: 'RU', owner: 'ru-state' }],
+  ['rt.com', 'RT', { country: 'RU', owner: 'ru-state' }], ['sputnikglobe.com', 'Sputnik', { country: 'RU', owner: 'ru-state' }], ['sputniknews.lat', 'Sputnik Mundo', { country: 'RU', owner: 'ru-state' }], ['noticiaslatam.lat', 'Sputnik Mundo', { country: 'RU', owner: 'ru-state' }], ['tass.com', 'TASS', { country: 'RU', owner: 'ru-state' }], ['tass.ru', 'TASS', { country: 'RU', owner: 'ru-state' }], ['ria.ru', 'RIA Novosti', { country: 'RU', owner: 'ru-state' }],
   ['xinhuanet.com', 'Xinhua', { country: 'CN', owner: 'cn-state' }], ['news.cn', 'Xinhua', { country: 'CN', owner: 'cn-state' }], ['cgtn.com', 'CGTN', { country: 'CN', owner: 'cn-state' }], ['globaltimes.cn', 'Global Times', { country: 'CN', owner: 'cn-state' }], ['chinadaily.com.cn', 'China Daily', { country: 'CN', owner: 'cn-state' }], ['peoplesdaily.com.cn', 'People’s Daily', { country: 'CN', owner: 'cn-state' }],
   ['presstv.ir', 'Press TV', { country: 'IR', owner: 'ir-state' }], ['irna.ir', 'IRNA', { country: 'IR', owner: 'ir-state' }], ['tasnimnews.com', 'Tasnim', { country: 'IR', owner: 'ir-state', note: 'Linked to the IRGC' }], ['kcna.kp', 'KCNA', { country: 'KP', owner: 'kp-state' }],
   ['telesurtv.net', 'teleSUR', { country: 'VE', owner: 've-state', note: 'Funded mainly by Venezuela, with Cuba and Nicaragua' }], ['telesurenglish.net', 'teleSUR English', { country: 'VE', owner: 've-state', note: 'Funded mainly by Venezuela, with Cuba and Nicaragua' }], ['vtv.gob.ve', 'VTV', { country: 'VE', owner: 've-state' }],
@@ -67,7 +69,7 @@ add('statemedia', [
 ]);
 const CU = { country: 'CU', owner: 'cu-state' };
 add('statemedia', [
-  ['granma.cu', 'Granma', { note: 'Newspaper of the Communist Party of Cuba' }], ['cubadebate.cu', 'Cubadebate'], ['prensa-latina.cu', 'Prensa Latina'], ['plenglish.com', 'Prensa Latina (English)'], ['juventudrebelde.cu', 'Juventud Rebelde'], ['trabajadores.cu', 'Trabajadores'], ['acn.cu', 'Agencia Cubana de Noticias'], ['cubanews.acn.cu', 'Cuban News Agency'], ['radiorebelde.cu', 'Radio Rebelde'], ['radiohc.cu', 'Radio Habana Cuba'], ['tvyumuri.cu', 'TV Yumurí'], ['radioprogreso.icrt.cu', 'Radio Progreso'], ['guerrillero.cu', 'Guerrillero'], ['giron.cu', 'Girón'], ['5septiembre.cu', '5 de Septiembre'], ['tvcubana.icrt.cu', 'Televisión Cubana'], ['canalcaribe.icrt.cu', 'Canal Caribe'], ['cubasi.cu', 'CubaSí'],
+  ['granma.cu', 'Granma', { note: 'Newspaper of the Communist Party of Cuba' }], ['cubadebate.cu', 'Cubadebate'], ['prensa-latina.cu', 'Prensa Latina'], ['plenglish.com', 'Prensa Latina (English)'], ['juventudrebelde.cu', 'Juventud Rebelde'], ['trabajadores.cu', 'Trabajadores'], ['acn.cu', 'Agencia Cubana de Noticias'], ['cubanews.acn.cu', 'Cuban News Agency'], ['radiorebelde.cu', 'Radio Rebelde'], ['radiohc.cu', 'Radio Habana Cuba'], ['tvyumuri.cu', 'TV Yumurí'], ['radioprogreso.icrt.cu', 'Radio Progreso'], ['guerrillero.cu', 'Guerrillero'], ['giron.cu', 'Girón'], ['5septiembre.cu', '5 de Septiembre'], ['tvcubana.icrt.cu', 'Televisión Cubana'], ['canalcaribe.icrt.cu', 'Canal Caribe'], ['cubasi.cu', 'CubaSí'], ['escambray.cu', 'Escambray'], ['vanguardia.cu', 'Vanguardia'], ['bohemia.cu', 'Bohemia'], ['ahora.cu', '¡Ahora!'], ['sierramaestra.cu', 'Sierra Maestra'], ['tribuna.cu', 'Tribuna de La Habana'], ['periodico26.cu', 'Periódico 26'], ['razonesdecuba.cu', 'Razones de Cuba'], ['lademajagua.cu', 'La Demajagua'], ['invasor.cu', 'Invasor'], ['adelante.cu', 'Adelante'], ['venceremos.cu', 'Venceremos'], ['radiobayamo.icrt.cu', 'Radio Bayamo'],
 ], CU);
 add('official', [
   ['minrex.gob.cu', 'Cuban Foreign Ministry'], ['cubaminrex.cu', 'Cuban Foreign Ministry'], ['misiones.cubaminrex.cu', 'Cuban diplomatic missions'], ['presidencia.gob.cu', 'Presidency of Cuba'], ['gacetaoficial.gob.cu', 'Cuban Official Gazette'], ['insmet.cu', 'Cuban Meteorological Institute (INSMET)'], ['unionelectrica.cu', 'Unión Eléctrica (Cuban grid operator)'],
@@ -93,17 +95,51 @@ add('official', [
   ['paho.org', 'Pan American Health Organization'], ['nato.int', 'NATO'], ['oas.org', 'Organization of American States'], ['icrc.org', 'Red Cross (ICRC)', { tier: 'specialist' }], ['europa.eu', 'European Union', { owner: 'eu' }], ['gov.uk', 'UK Government', { country: 'GB', owner: 'gb-gov' }], ['kremlin.ru', 'Kremlin', { country: 'RU', owner: 'ru-state' }],
 ]);
 
-/** Wire credits and named origins to look for inside headlines and summaries. */
-export const CREDITS = [
-  ['apnews.com', /\(AP\)|\bAssociated Press\b|\bAP (?:reports?|says|sources?|news)\b|[-–|]\s*AP$/], ['reuters.com', /\bReuters\b/], ['afp.com', /\bAFP\b|Agence France-Presse/], ['efe.com', /\bEFE\b/], ['bloomberg.com', /\bBloomberg\b/],
-  ['axios.com', /\bAxios\b/], ['nytimes.com', /\bNew York Times\b|\bNYT\b/], ['washingtonpost.com', /\bWashington Post\b|\bWaPo\b/], ['wsj.com', /\bWall Street Journal\b|\bWSJ\b/], ['cnn.com', /\bCNN\b/], ['miamiherald.com', /\bMiami Herald\b/], ['politico.com', /\bPolitico\b/],
-  ['cbsnews.com', /\bCBS News\b|\bCBS (?:reports?|says)\b/], ['nbcnews.com', /\bNBC News\b|\bNBC (?:reports?|says)\b/], ['abcnews.go.com', /\bABC News\b/], ['theatlantic.com', /\bThe Atlantic\b/], ['foxnews.com', /\bFox News\b/],
-  ['cu-state', /\bPrensa Latina\b|\bCubadebate\b|\bGranma\b/], ['netblocks.org', /\bNetBlocks\b/],
-];
+for (const [tier, text] of Object.entries(MORE)) for (const line of text.trim().split('\n')) {
+  const country = line.slice(0, 2);
+  for (const part of line.slice(3).split(';')) { const [, domain, name, owner] = part.trim().match(/^([^=\s]+)=([^@]+?)(?:@(\S+))?$/); D.set(domain, { name, tier, country, owner: owner || domain }); }
+}
+// Outlets listed above under their own name whose owner also runs others in the longer list.
+for (const [domain, owner] of [['politico.com', 'axel-springer'], ['thehill.com', 'nexstar'], ['usatoday.com', 'gannett'], ['elpais.com', 'prisa'], ['clarin.com', 'clarin'], ['univision.com', 'televisaunivision'], ['sun-sentinel.com', 'alden']]) D.get(domain).owner = owner;
+const NOTES = { 'aninews.in': 'Private Indian agency', 'yna.co.kr': 'Partly funded by the South Korean government', 'focustaiwan.tw': 'National agency, partly funded by Taiwan’s government', 'channelnewsasia.com': 'Owned by a Singapore state company', 'stripes.com': 'Part-funded by the US Defense Department, with editorial independence set by law', 'nypost.com': 'Tabloid', 'dailymail.co.uk': 'Tabloid', 'mirror.co.uk': 'Tabloid', 'express.co.uk': 'Tabloid', 'thesun.co.uk': 'Tabloid', 'bild.de': 'Tabloid', 'forbes.com': 'Many articles are by outside contributors', 'agenciabrasil.ebc.com.br': 'Brazilian public agency', 'alarabiya.net': 'Saudi-owned', 'arabnews.com': 'Saudi-owned', 'aawsat.com': 'Saudi-owned', 'thenationalnews.com': 'Abu Dhabi-owned' };
+for (const [domain, note] of Object.entries(NOTES)) D.get(domain).note = note;
+
+// ---------- who another outlet's text gives as its source ----------
+// A bare word is not a credit: Granma is also a province, "In the Atlantic" is an ocean and AFP is also the Philippine armed forces.
+// So a name counts only where the wording attributes the report to it.
+const ALIASES = { 'apnews.com': ['AP', 'The AP', 'Associated Press', 'The Associated Press'], 'reuters.com': ['Reuters'], 'afp.com': ['AFP', 'Agence France-Presse'], 'efe.com': ['EFE', 'Agencia EFE'], 'bloomberg.com': ['Bloomberg', 'Bloomberg News'], 'nytimes.com': ['New York Times', 'The New York Times', 'NYT', 'NY Times'], 'washingtonpost.com': ['Washington Post', 'The Washington Post', 'WaPo'], 'wsj.com': ['Wall Street Journal', 'The Wall Street Journal', 'WSJ', 'The WSJ'], 'cbsnews.com': ['CBS', 'CBS News'], 'nbcnews.com': ['NBC', 'NBC News'], 'abcnews.go.com': ['ABC News'], 'foxnews.com': ['Fox News', 'Fox'], 'bbc.com': ['BBC', 'The BBC'], 'ft.com': ['FT', 'The FT', 'Financial Times', 'The Financial Times'], 'theguardian.com': ['Guardian', 'The Guardian'], 'theatlantic.com': ['The Atlantic'], 'economist.com': ['The Economist'], 'miamiherald.com': ['Miami Herald', 'The Miami Herald'], 'granma.cu': ['Granma'], 'cubadebate.cu': ['Cubadebate'], 'prensa-latina.cu': ['Prensa Latina'], 'tass.com': ['TASS'], 'xinhuanet.com': ['Xinhua'], 'netblocks.org': ['NetBlocks'] };
+// Outlet names that are also everyday words. They are never read as a credit.
+const EVERYDAY = new Set(['time', 'fortune', 'reason', 'metro (uk)', 'hoy', 'globo', 'the times', 'the star (malaysia)', 'the record', 'yahoo', 'x', 'reddit', 'perfil', 'the wire (india)', 'stat', 'el país', 'el mundo', 'expreso', 'proceso', 'primicias', 'semana', 'tempo', 'público', 'expresso', 'acento', 'wired', 'slate', 'the intercept', 'the tribune (india)', 'the tribune (bahamas)', 'the independent', 'the telegraph', 'cooperativa', 'la prensa (panama)', 'confidencial', 'the journal', 'ain', 'dr', 'as', 'la verdad', 'the insider', 'la razón', 'latinus', 'the hill']);
+const NAMED = new Map();
+for (const [domain, v] of D) if (['wire', 'established', 'specialist', 'local', 'statemedia'].includes(v.tier)) { const plain = v.name.replace(/\s*\([^)]*\)$/, ''); if (plain.length > 2 && !EVERYDAY.has(v.name.toLowerCase()) && !EVERYDAY.has(plain.toLowerCase()) && !NAMED.has(plain)) NAMED.set(plain, domain); }
+for (const [domain, names] of Object.entries(ALIASES)) for (const n of names) NAMED.set(n, domain);
+for (const [n, domain] of [['El País', 'elpais.com'], ['The Hill', 'thehill.com'], ['The Times of London', 'thetimes.com'], ['The Telegraph', 'telegraph.co.uk'], ['The Independent', 'independent.co.uk']]) NAMED.set(n, domain);
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ANY = `(${[...NAMED.keys()].sort((a, b) => b.length - a.length).map(esc).join('|')})`;
+const EDGE = '(?<![\\p{L}\\p{N}.])'; const END = '(?![\\p{L}\\p{N}])';
+const CREDIT_FORMS = [
+  `\\(${ANY}\\)`, // (AP)
+  `${EDGE}(?:[Aa]ccording to|[Pp]er|[Vv]ia|[Tt]old|[Tt]ells|[Cc]iting|[Cc]ites|[Rr]eported by|[Ff]irst reported by|[Ii]nterview with|[Ss]eg[uú]n|SEG[UÚ]N|[Cc]ita(?:ndo)? a|[Dd]e acuerdo con|[Rr]evel[aó]|[Ii]nform[aó]|[Rr]eport[aó]|[Aa]segur[aó]|[Pp]ublic[aó]|[Dd]ijo a|[Ee]ntrevista con)\\s+(?:the |el |la |a |al )?${ANY}${END}`,
+  `${EDGE}${ANY}(?:[’']s)?\\s+(?:[Nn]ews\\s+|[Ee]xclusive\\b|[Rr]eport(?:s|ed|ing)?\\b|[Ss]ay(?:s)?\\b|[Ss]aid\\b|[Ll]earn(?:s|ed)\\b|[Ff]inds\\b|[Ff]ound\\b|[Rr]eveal(?:s|ed)\\b|[Ii]nvestigation\\b|[Aa]nalysis\\b|[Pp]oll\\b|[Ss]ources?\\b|informa\\b|inform[óo](?!\\p{L})|reporta\\b|report[óo](?!\\p{L})|revela\\b|revel[óo](?!\\p{L})|asegura\\b|publica\\b|public[óo](?!\\p{L}))`,
+  `(?:^|[.!?»”"]\\s+)${ANY}:\\s`, // "CNN: CIA says …"
+  `\\s[-–—|]\\s*${ANY}\\s*$`, // "… - Reuters"
+].map((f) => new RegExp(f, 'u'));
+const WIRES = [['reuters.com', /\bReuters\b/], ['apnews.com', /\bAssociated Press\b/], ['afp.com', /\bAgence France-Presse\b/], ['efe.com', /\bAgencia EFE\b|\bEFE\b/]];
+const PHOTO = /\b(?:photo(?:graph)?|image|picture|foto|imagen|cr[ée]dito|archivo|file)s?\b[^.·]{0,40}(?:Reuters|AP|AFP|EFE|Associated Press|Getty)|(?:Reuters|AP|AFP|EFE|Associated Press)\s*[/|]\s*[\p{Lu}][\p{L}]+/giu;
+/** The outlet a text names as its source, as { owner, name }, or null. */
+export function creditIn(title, summary, outlet) {
+  for (const raw of [title, summary]) {
+    const text = String(raw || '').replace(PHOTO, ' '); let best = null;
+    for (const re of CREDIT_FORMS) { const m = text.match(re); if (!m) continue; const domain = NAMED.get(m[1]); if (m[1] === 'AFP' && /\bAFP\s+(?:says|said|report)/.test(m[0]) && /\b(?:Philippin\w*|Filipin\w*|Manila|NPA|Mindanao|West Philippine|troops|soldiers)\b/.test(text)) continue; if (!best || m.index < best.at) best = { at: m.index, domain }; }
+    for (const [domain, re] of WIRES) { const m = text.match(re); if (m && (!best || m.index < best.at)) best = { at: m.index, domain }; }
+    if (best) { const hit = D.get(best.domain); if (hit.owner !== outlet?.owner) return { owner: hit.owner, name: hit.name }; }
+  }
+  return null;
+}
 
 export function ownerInfo(owner) {
   if (D.has(owner)) return D.get(owner);
-  const names = { 'cu-state': 'Cuban state media and government', 'us-gov': 'US government', 'us-courts': 'US courts', 'us-gov-media': 'US government-funded media', 'ru-state': 'Russian state', 'cn-state': 'Chinese state', 'ir-state': 'Iranian state', 've-state': 'Venezuelan state', 'tr-state': 'Turkish state', 'kp-state': 'North Korean state', un: 'United Nations', eu: 'European Union', 'gb-gov': 'UK government', mcclatchy: 'Miami Herald / McClatchy', 'news-corp': 'News Corp', bbc: 'BBC', fmm: 'France Médias Monde', sightline: 'Sightline Media' };
+  const names = { 'cu-state': 'Cuban state media and government', 'us-gov': 'US government', 'us-courts': 'US courts', 'us-gov-media': 'US government-funded media', 'ru-state': 'Russian state', 'cn-state': 'Chinese state', 'ir-state': 'Iranian state', 've-state': 'Venezuelan state', 'tr-state': 'Turkish state', 'kp-state': 'North Korean state', un: 'United Nations', eu: 'European Union', 'gb-gov': 'UK government', mcclatchy: 'Miami Herald / McClatchy', 'news-corp': 'News Corp', bbc: 'BBC', fmm: 'France Médias Monde', sightline: 'Sightline Media', ...OWNER_NAMES };
   return { name: names[owner] || owner };
 }
 
@@ -111,12 +147,13 @@ export function outletFor(domain, hint = {}) {
   const d = String(domain || '').toLowerCase();
   let hit = null; let probe = d;
   while (probe && !hit) { hit = D.get(probe) || null; probe = probe.includes('.') ? probe.slice(probe.indexOf('.') + 1) : ''; }
-  if (hit) return { domain: d, name: hit.name, tier: hint.tier && hit.tier === 'unrated' ? hint.tier : hit.tier, owner: hit.owner, country: hit.country || null, note: hit.note || null };
+  if (hit) return { domain: d, name: hit.name, tier: hint.tier && hit.tier === 'unrated' ? hint.tier : hit.tier, owner: hit.owner, country: hit.country || null, note: hit.note || null, core: Boolean(hit.core) };
   const official = (owner, country) => ({ domain: d, name: hint.name || d, tier: 'official', owner, country, note: null });
   if (/(^|\.)(?:uscourts|supremecourt)\.gov$/.test(d)) return official('us-courts', 'US');
   if (/(^|\.)(gov|mil)$/.test(d)) return official('us-gov', 'US');
   const foreign = d.match(/(?:^|\.)(?:gov|gob|gouv|go|mil)\.([a-z]{2})$/);
   if (foreign) return official(foreign[1] === 'cu' ? 'cu-state' : `${foreign[1]}-gov`, foreign[1].toUpperCase());
+  if (/\.cu$/.test(d)) return { domain: d, name: hint.name || d, tier: 'statemedia', owner: 'cu-state', country: 'CU', note: 'Not in this dashboard’s list. Cuban .cu news sites are normally state-run, so it is treated as state media.', core: false };
   if (/\.gub\.uy$/.test(d)) return official('uy-gov', 'UY');
   return { domain: d, name: hint.name || d || 'Unknown source', tier: hint.tier && TIERS[hint.tier] ? hint.tier : hint.kind === 'social' ? 'social' : hint.kind === 'official' ? 'official' : 'unrated', owner: d || hint.name || 'unknown', country: null, note: null };
 }

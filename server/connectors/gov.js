@@ -4,6 +4,7 @@ import { HOST_PACING, SourceError } from '../fetcher.js';
 import { makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
 import { cleanText, fold, toISO } from '../util.js';
+import { googleQuery, parseGoogleNews } from './news.js';
 import { filterEntries, fmtDate, keywords, latest, nf } from './sanctions.js';
 
 HOST_PACING['www.federalregister.gov'] = 300;      // no published limit
@@ -164,16 +165,23 @@ const travelAdvice = {
 const embassyHost = (code) => `${{ GB: 'uk' }[code] || code.toLowerCase()}.usembassy.gov`;
 async function embassyAlerts(codes, ctx) {
   const list = codes.filter((c) => c !== 'US' && countryByCode(c)).slice(0, 4); if (!list.length) return { items: [], note: 'This situation has no country with a US embassy feed.' };
-  const { ok, missing } = await several(list.map((c) => [`Alerts for ${countryByCode(c).name}`, ctx.getFeed(`https://${embassyHost(c)}/category/alert/feed/`, { ttl: 300 })]));
+  const byGoogle = new Set();
+  const { ok, missing } = await several(list.map((c) => [`Alerts for ${countryByCode(c).name}`, ctx.getFeed(`https://${embassyHost(c)}/category/alert/feed/`, { ttl: 300 }).catch(async (e) => {
+    // Some embassy sites refuse every automated reader. Google News indexes the same notices.
+    if (e.kind !== 'blocked') throw e;
+    const r = await ctx.getFeed(`https://news.google.com/rss/search?q=${encodeURIComponent(googleQuery({ text: `site:${embassyHost(c)}` }, 24 * 30))}&hl=en-US&gl=US&ceid=US:en`, { ttl: 600 }).catch(() => { throw e; });
+    byGoogle.add(c); return { ...r, entries: parseGoogleNews(r.entries).filter((x) => /alert|warning|advisor/i.test(x.title)).map((x) => ({ title: x.title, summary: '', link: x.url, id: x.key, publishedAt: x.time })) };
+  })]));
   const items = ok.flatMap((r, i) => (r ? latest(r.entries, 10).map((e) => makeItem(embassies, {
-    kind: 'alert', title: e.title, summary: e.summary, url: e.link, key: e.id, series: `embassy-alert:${list[i]}`, time: e.publishedAt, timeKind: 'published', severity: /security alert|shelter|depart|evacuat/i.test(e.title) ? 'warning' : 'notice', outletName: `US Embassy, ${countryByCode(list[i]).name}`, outletUrl: `https://${embassyHost(list[i])}`,
+    kind: 'alert', title: e.title, summary: e.summary, url: e.link, key: e.id, time: e.publishedAt, timeKind: 'published', severity: /security alert|shelter|depart|evacuat/i.test(e.title) ? 'warning' : 'notice', outletName: `US Embassy, ${countryByCode(list[i]).name}`, outletUrl: `https://${embassyHost(list[i])}`,
+    ...(byGoogle.has(list[i]) ? { links: [{ label: 'All alerts on the embassy’s own page', url: `https://${embassyHost(list[i])}/category/alert/` }], caution: 'Title and date only, as listed by Google News. Open the notice to read what it says.' } : {}),
   }, r)) : []));
-  return { items: items.sort(byTime), note: ['The newest alert replaces the older ones.', ...missing].join(' ') };
+  return { items: items.sort(byTime), note: ['A newer alert does not cancel an older one unless it says so. Read each.', byGoogle.size && `The embassy site refused this app, so ${byGoogle.size === 1 ? 'its' : 'these'} alerts come from Google News and may be incomplete.`, ...missing].filter(Boolean).join(' ') };
 }
 const embassies = {
   id: 'us-embassy', name: 'US embassy alerts', group: 'official', about: 'What is the US embassy telling Americans there right now?',
   caveat: 'An embassy that closes stops posting. No new alert does not mean it is safe.',
-  homepage: 'https://www.usembassy.gov', hosts: ['*.usembassy.gov'], accepts: ['place', 'topic'],
+  homepage: 'https://www.usembassy.gov', hosts: ['*.usembassy.gov', 'news.google.com'], accepts: ['place', 'topic'],
   when: (q) => Boolean(q.place?.country) && q.place.country !== 'US',
   search: (q, ctx) => embassyAlerts([q.place.country], ctx), panel: (desk, ctx) => embassyAlerts(desk?.countries || [], ctx),
   panelTitle: 'US embassy alerts', panelTtl: 600,
@@ -278,29 +286,35 @@ export function parseDockets(json, c, meta) {
     }, meta);
   });
 }
-const phrase = (q) => { const t = searchText(q); return /\s/.test(t) ? t : `"${t.replaceAll('"', '')}"`; };
+// Exhibits run to thousands of pages, so the words must stand near each other, not merely somewhere in the same file.
+const phrase = (q) => { const t = searchText(q); return /\s/.test(t) ? (t.startsWith('"') ? t : `"${t}"~60`) : `"${t.replaceAll('"', '')}"`; };
+/** One entry per case, with its newest matching filing. A busy case would otherwise fill the whole list. */
+function byCase(items) {
+  const cases = new Map(); for (const i of items) { const k = (i.url || '').match(/\/docket\/(\d+)\//)?.[1] || i.id; if (!cases.has(k)) cases.set(k, []); cases.get(k).push(i); }
+  return [...cases.values()].map((all) => { const [first, ...rest] = all.sort(byTime); if (rest.length) { first.facts.push(['Other matching filings', String(rest.length)]); first.links = rest.slice(0, 4).map((x) => ({ label: `Filing of ${fmtDate(x.time)}`, url: x.url })); } return first; });
+}
 const PARTIAL = 'CourtListener holds only part of the federal court record, so no result does not mean no case.';
 const courtlistener = {
   id: 'courtlistener', name: 'CourtListener dockets', group: 'law', keys: ['COURTLISTENER_TOKEN'], about: 'Is there a federal court case, and who are the parties and judge?',
   caveat: 'Holds only filings that users or court feeds have shared. Names are not checked identities.',
   homepage: CL, hosts: ['www.courtlistener.com'], accepts: ['topic', 'person', 'company', 'docket'],
   async search(q, ctx) {
-    const u = new URLSearchParams({ type: 'r', order_by: 'dateFiled desc' }); if (q.ids?.docket) u.set('docket_number', docketCore(q.ids.docket)); else u.set('q', phrase(q));
+    const u = new URLSearchParams({ type: 'r', order_by: q.ids?.docket ? 'dateFiled desc' : 'score desc' }); if (q.ids?.docket) u.set('docket_number', docketCore(q.ids.docket)); else u.set('q', phrase(q));
     const r = await ctx.getJSON(`${CL}/api/rest/v4/search/?${u}`, { headers: { authorization: `Token ${ctx.getKey('COURTLISTENER_TOKEN')}` }, ttl: 3600, timeout: 25000 });
     const items = parseDockets(r.json, courtlistener, r); const total = r.json.count ?? null;
-    return { items, total, note: [total > items.length ? `Showing ${items.length} of ${nf(total)}.` : '', q.ids?.docket && items.length > 1 ? 'Courts reuse case numbers, so check the court name.' : '', PARTIAL].filter(Boolean).join(' ') };
+    return { items: items.sort(byTime), total, note: [total > items.length ? `Showing ${items.length} of ${nf(total)}.` : '', q.ids?.docket && items.length > 1 ? 'Courts reuse case numbers, so check the court name.' : '', PARTIAL].filter(Boolean).join(' ') };
   },
 };
 const courtFeeds = {
   id: 'court-filings', name: 'Court filings and opinions', group: 'law', about: 'What has just been filed or decided in US courts on this?',
   caveat: 'Shows only the 20 newest of each kind, from a partial collection.',
-  homepage: CL, hosts: ['www.courtlistener.com'], accepts: ['topic', 'person', 'company', 'docket'],
+  homepage: CL, hosts: ['www.courtlistener.com'], accepts: ['topic', 'person', 'company', 'docket'], timeout: 40000, // the opinion search is slow, and must not cost us the filings
   async search(q, ctx) {
     const url = (type) => { const u = new URLSearchParams({ type, q: q.ids?.docket ? '' : phrase(q) }); if (q.ids?.docket) u.set('docket_number', docketCore(q.ids.docket)); return `${CL}/feed/search/?${u}`; };
     const jobs = [['Opinions', 'o', 'Court opinion']]; if (!getKey('COURTLISTENER_TOKEN') || q.ids?.docket) jobs.unshift(['Filings', 'r', 'Court filing']);
     const { ok, missing } = await several(jobs.map(([name, t]) => [name, ctx.getFeed(url(t), { ttl: 900, timeout: 25000 })]));
-    const items = ok.flatMap((r, i) => (r ? r.entries.map((e) => makeItem(courtFeeds, { kind: 'record', title: e.title, summary: e.summary, url: e.link && new URL(e.link, CL).href, key: e.id || e.link, time: e.publishedAt || e.updatedAt, timeKind: 'filed', dateOnly: true, outletName: 'CourtListener', outletUrl: CL, facts: [['Kind', jobs[i][2]], ['Court', e.author], ['Case number', q.ids?.docket ? docketCore(q.ids.docket) : '']], caution: jobs[i][1] === 'r' ? COURT_CAUTION : null }, r)) : []));
-    return { items: items.sort(byTime), note: [q.ids?.docket ? 'Courts reuse case numbers, so check the court name.' : 'Shows the 20 newest of each kind.', PARTIAL, ...missing].join(' ') };
+    const found = ok.flatMap((r, i) => (r ? r.entries.map((e) => makeItem(courtFeeds, { kind: 'record', title: e.title, summary: e.summary, url: e.link && new URL(e.link, CL).href, key: e.id || e.link, time: e.publishedAt || e.updatedAt, timeKind: 'filed', dateOnly: true, outletName: 'CourtListener', outletUrl: CL, facts: [['Kind', jobs[i][2]], ['Court', e.author], ['Case number', q.ids?.docket ? docketCore(q.ids.docket) : '']], caution: jobs[i][1] === 'r' ? COURT_CAUTION : null }, r)) : [])); const items = q.ids?.docket ? found : byCase(found);
+    return { items: items.sort(byTime), note: [q.ids?.docket ? 'Courts reuse case numbers, so check the court name.' : 'From the 20 newest filings and 20 newest opinions that match.', PARTIAL, ...missing].join(' ') };
   },
 };
 export default [federalRegister, whiteHouse, warDept, travelAdvice, embassies, congress, govinfo, regulations, courtlistener, courtFeeds];

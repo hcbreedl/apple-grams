@@ -5,7 +5,7 @@ import { signalCharts } from '../chart.js';
 import { go } from '../router.js';
 
 export function boardView(root) {
-  const desk = state.desk; const timers = []; let gone = false;
+  const desk = state.desk; let gone = false;
   const lead = h('section.panel.lead');
   const grid = h('div.packed');
   fill(root, h('div.page-head', h('div', h('h1', desk.name), h('p.muted', desk.about)), h('div.row', desk.query && h('button.btn.primary', { onclick: () => go('investigate', { q: desk.query }) }, icon('search'), 'Investigate this situation'))),
@@ -38,17 +38,19 @@ export function boardView(root) {
   };
   deal(); const sized = new ResizeObserver(deal); sized.observe(grid);
 
+  let leadTimer = null;
   async function loadLead() {
+    clearTimeout(leadTimer);
     const paint = (d) => {
       const stories = d.stories.slice(0, 8);
       fill(lead, h('header', h('h2', 'Leading stories'), h('button.icon-btn', { 'aria-label': 'Refresh stories', onclick: loadLead }, icon('refresh'))),
         d.failed.length > 0 && h('p.caution', icon('alert', 13), `${d.failed.length} of ${d.feeds} feeds did not answer: ${d.failed.slice(0, 5).join(', ')}.`),
-        stories.length ? h('ol.leads', stories.map((s) => h('li', badge(s.status, s.label), h('button.plain', { onclick: () => go('investigate', { q: s.searchText, span: '72' }) }, s.headline), h('small', `${s.results} report${s.results === 1 ? '' : 's'}, ${s.independent} separate newsroom${s.independent === 1 ? '' : 's'}`, s.latest ? `, latest ${utc(s.latest.time)}` : '', s.url && [' · ', extLink(s.url, s.outlet)])))) : empty('No stories loaded', d.failed.length ? 'The news feeds did not answer. This is a connection problem, not a quiet news day.' : 'The feeds had nothing recent.'),
+        stories.length ? h('ol.leads', stories.map((s) => h('li', badge(s.status, s.label), h('button.plain', { onclick: () => go('investigate', { q: s.searchText, span: '72' }) }, s.headline), h('small', `${s.results} report${s.results === 1 ? '' : 's'}, ${s.independent} separate newsroom${s.independent === 1 ? '' : 's'}`, s.latest ? `, latest ${utc(s.latest.time, s.latest.dateOnly)}` : '', s.url && [' · ', extLink(s.url, s.outlet)])))) : empty('No stories loaded', d.failed.length ? 'The news feeds did not answer. This is a connection problem, not a quiet news day.' : 'The feeds had nothing recent.'),
         h('footer', `Checked ${utc(d.at)}. Select a story to investigate it.`));
     };
     if (!lead.childElementCount) fill(lead, h('header', h('h2', 'Leading stories')), spinner('Reading news feeds')); else lead.classList.add('busy');
     try { const d = await api(`headlines?desk=${encodeURIComponent(desk.id)}`); if (!gone) paint(d); } catch (e) { if (!gone) fill(lead, h('header', h('h2', 'Leading stories')), h('p.caution', icon('alert', 13), e.message)); }
-    lead.classList.remove('busy'); if (!gone) timers.push(setTimeout(loadLead, 5 * 60e3));
+    lead.classList.remove('busy'); if (!gone) leadTimer = setTimeout(loadLead, 5 * 60e3);
   }
   async function loadPanel(p, el) {
     if (!el.childElementCount) fill(el, h('header', h('h2', p.title)), spinner()); else el.classList.add('busy');
@@ -63,7 +65,7 @@ export function boardView(root) {
       r.state === 'failed' ? h('p.caution', icon('alert', 13), `${r.error} Status unknown.`) : null, r.note && h('p.muted.small', r.note), r.extra?.chart && signalCharts(r.extra.chart, { only: 1 }),
       list.map((i) => itemRow(i, { compact: true, showSource: false })), r.state === 'empty' && !r.note && h('p.muted', 'Nothing current.'),
       r.items.length > 5 && h('button.link', { onclick: () => { el.dataset.all = all ? '' : '1'; paintPanel(p, el, r); } }, all ? 'Show fewer' : `Show all ${r.items.length}`),
-      h('footer', p.homepage ? extLink(p.homepage, p.title === r.name ? 'Source' : r.name || 'Source') : r.name, `, checked ${utc(newest || new Date().toISOString())}`, r.state === 'stale' ? h('b.stale', ' (saved copy; source is not answering)') : ''));
+      h('footer', p.homepage ? extLink(p.homepage, p.title === r.name ? 'Source' : r.name || 'Source') : r.name, r.state === 'failed' ? `, tried ${utc(new Date().toISOString())}` : `, checked ${utc(newest || new Date().toISOString())}`, r.state === 'stale' ? h('b.stale', ' (saved copy; source is not answering)') : ''));
   }
-  return () => { gone = true; sized.disconnect(); stream?.close(); timers.forEach(clearTimeout); for (const t of pending.values()) clearTimeout(t); };
+  return () => { gone = true; sized.disconnect(); stream?.close(); clearTimeout(leadTimer); for (const t of pending.values()) clearTimeout(t); };
 }

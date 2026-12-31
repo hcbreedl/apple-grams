@@ -217,9 +217,11 @@ test('travel advice: US level and UK status for the right country only', async (
   assert.equal(us.severity, 'critical'); assert.equal(us.series, 'travel-advice:US:CU'); assert.equal(us.timeKind, 'updated'); assert.match(uk.title, /against all but essential travel to the whole country/); assert.equal(uk.severity, 'warning');
   assert.equal((await run(c, 'panel', { countries: ['CU'] })).items.length, 2); assert.equal((await run(c, 'panel', { countries: [] })).items.length, 2); assert.equal(c.when(ask('topic', 'x')), false);
 });
-test('US embassy alerts: the newest replaces the older ones', async () => {
+test('US embassy alerts: an older alert is not marked as replaced, and Google fills in when the site refuses', async () => {
   routes = [['cu.usembassy.gov/category/alert/feed', feed(['Security Alert: Avoid the Malecón', 'Tue, 29 Dec 2026 10:00:00 GMT', 'https://cu.usembassy.gov/a'], ['Alert: Power outages', 'Mon, 21 Dec 2026 10:00:00 GMT', 'https://cu.usembassy.gov/b'])]];
-  const r = await run(con['us-embassy'], 'panel', { countries: ['CU'] }); assert.equal(r.items[0].severity, 'warning'); assert.equal(r.items[0].superseded, false); assert.equal(r.items[1].superseded, true);
+  const r = await run(con['us-embassy'], 'panel', { countries: ['CU'] }); assert.equal(r.items[0].severity, 'warning'); assert.ok(!r.items[1].superseded); assert.match(r.note, /does not cancel/);
+  mock.timers.tick(2 * 864e5); routes = [['//cu.usembassy.gov', 'no', 403], ['news.google.com', feed(['Security Alert: Avoid the Malecón - usembassy.gov', 'Tue, 29 Dec 2026 10:00:00 GMT', 'https://news.google.com/rss/articles/x'], ['About the ambassador - usembassy.gov', 'Tue, 29 Dec 2026 09:00:00 GMT', 'https://news.google.com/rss/articles/y'])]];
+  const g = await run(con['us-embassy'], 'panel', { countries: ['CU'] }); assert.equal(g.state, 'ok', g.error); assert.equal(g.items.length, 1); assert.match(g.note, /come from Google News and may be incomplete/); assert.match(g.items[0].caution, /Title and date only/);
   routes = []; assert.equal((await run(con['us-embassy'], 'search', ask('place', 'Haiti', { place: { country: 'HT' } }))).state, 'failed');
 });
 test('Congress: bill numbers, current Congress from the source, title search', async () => {

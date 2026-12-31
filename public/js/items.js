@@ -6,9 +6,9 @@ export async function saveItem(item, btn) {
   try {
     if (!state.caseId) { const id = await chooseCase(); if (!id) return; }
     let c; try { c = await api(`cases/${state.caseId}`); } catch { setCase(null); const id = await chooseCase(); if (!id) return; c = await api(`cases/${id}`); }
-    await api(`cases/${state.caseId}/evidence`, { method: 'POST', body: { item } });
+    const kept = await api(`cases/${state.caseId}/evidence`, { method: 'POST', body: { item } });
     btn?.classList.add('saved'); btn?.setAttribute('aria-label', 'Saved to case'); notify('evidence');
-    toast(`Saved to “${c.title}”`, 'info', { label: 'Change case', run: () => chooseCase() });
+    toast(kept.already ? `Already in “${c.title}”, unchanged since you saved it` : `Saved to “${c.title}”`, 'info', { label: 'Change case', run: () => chooseCase() });
   } catch (e) { toast(e.message, 'error'); }
 }
 export async function chooseCase(suggested = '') {

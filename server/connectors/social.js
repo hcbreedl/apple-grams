@@ -5,7 +5,7 @@ import { HOST_PACING, SourceError } from '../fetcher.js';
 import { cleanText, sinceISO } from '../util.js';
 import { tokens } from '../analyze.js';
 import { countryByCode } from '../places.js';
-import { byNewest, dedupe, failedNote, feedMatch, isTelegram, joinNotes, newsWordings, settle } from './news.js';
+import { byNewest, dedupe, failedNote, orFailed, feedMatch, isTelegram, joinNotes, newsWordings, settle } from './news.js';
 
 HOST_PACING['t.me'] = 800; // unpublished limit
 HOST_PACING['bsky.social'] = 500;
@@ -100,7 +100,7 @@ const bluesky = {
       const p = parseBluesky(r.json); p.adult.forEach((u) => hidden.add(u)); if (r.json.posts.length >= 100) full = true;
       for (const f of p.rows) if (!w.any || feedMatch(`${f.title} ${f.summary}`, [w])) items.push(makeItem(bluesky, f, r));
     }
-    return { items: dedupe(items).sort(byNewest), note: joinNotes(failedNote(failed), full && 'Showing the newest 100 posts per search.', hidden.size && `${hidden.size} adult ${hidden.size === 1 ? 'post was' : 'posts were'} left out.`) };
+    return { items: orFailed(dedupe(items).sort(byNewest), failed), note: joinNotes(failedNote(failed), full && 'Showing the newest 100 posts per search.', hidden.size && `${hidden.size} adult ${hidden.size === 1 ? 'post was' : 'posts were'} left out.`) };
   },
 };
 

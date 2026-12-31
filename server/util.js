@@ -8,9 +8,26 @@ export function decodeEntities(s) {
   });
 }
 /** HTML → plain text. The browser only ever receives text, never source HTML. */
-export function cleanText(s) {
-  const strip = (x) => x.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ');
-  return decodeEntities(strip(decodeEntities(strip(String(s ?? ''))))).replace(/[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+export function cleanText(s) { return plainText(s); }
+// One pass from left to right. Patterns such as /<nav[\s\S]*?<\/nav>/ take hours on a page made of thousands of unclosed tags.
+function strip(x, drop) {
+  if (!x.includes('<')) return x;
+  const low = x.replace(/[A-Z]+/g, (m) => m.toLowerCase()); const never = new Set(); let out = ''; let i = 0;
+  for (;;) {
+    const lt = x.indexOf('<', i); if (lt < 0) return out + x.slice(i); out += x.slice(i, lt);
+    const name = /^[a-z]+/.exec(low.slice(lt + 1, lt + 12))?.[0];
+    if (name && drop.includes(name) && !never.has(name)) { const end = low.indexOf(`</${name}`, lt + 1); if (end < 0) never.add(name); else { const close = x.indexOf('>', end); if (close < 0) return out; out += ' '; i = close + 1; continue; } }
+    const gt = x.indexOf('>', lt + 1); if (gt < 0) return out + x.slice(lt); out += ' '; i = gt + 1;
+  }
+}
+/** Every opening tag of one kind, in order. Tags longer than 8,000 characters are cut. */
+export function tagsNamed(html, name) {
+  const re = new RegExp(`<${name}(?=[\\s/>])`, 'gi'); const out = []; let m;
+  while (out.length < 2000 && (m = re.exec(html))) { const gt = html.indexOf('>', m.index); if (gt < 0) break; out.push(html.slice(m.index, Math.min(gt + 1, m.index + 8000))); re.lastIndex = gt; }
+  return out;
+}
+export function plainText(s, drop = ['script', 'style']) {
+  return decodeEntities(strip(decodeEntities(strip(String(s ?? ''), drop)), drop)).replace(/[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
 }
 /** Returns ISO UTC or null. Never invents a date. Strings without a zone are treated as UTC only if `assumeUTC`. */
 export function toISO(v, { assumeUTC = false } = {}) {

@@ -1,6 +1,8 @@
 @echo off
 cd /d "%~dp0"
 where node >nul 2>nul || (echo Node.js is not installed. Get the LTS version from https://nodejs.org, then run this again. & pause & exit /b 1)
-if not exist node_modules\ws (echo Setting up, first run only... & call npm install --omit=dev --no-audit --no-fund || (pause & exit /b 1))
+node -e "process.exit(process.versions.node.split('.')[0]*1>19?0:1)" || (echo Node.js 20 or newer is needed. Get the LTS version from https://nodejs.org, then run this again. & pause & exit /b 1)
+rem Also repairs a setup that was interrupted.
+call npm ls --omit=dev --all >nul 2>nul || (echo Setting up, first run only... & call npm install --omit=dev --no-audit --no-fund || (echo Setup failed. Check your internet connection. & pause & exit /b 1))
 node server\index.js
 pause

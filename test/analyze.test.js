@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze, headline, numbersIn, tokens } from '../server/analyze.js';
+import { outletFor } from '../server/outlets.js';
 import { makeItem } from '../server/item.js';
 
 const C = { id: 't', name: 'Test' };
@@ -78,7 +79,8 @@ test('number extraction', () => {
   assert.deepEqual(v('Mueren cinco personas; 14 heridos'), ['Deaths:5', 'Injured:14']);
 });
 test('headline cleaning', () => {
-  assert.equal(headline('UPDATE 2-Cuba grid fails - Reuters'), 'Cuba grid fails');
+  assert.equal(headline('UPDATE 2-Cuba grid fails - Reuters', outletFor('reuters.com')), 'Cuba grid fails');
+  assert.equal(headline('Cuba grid fails - minister', outletFor('reuters.com')), 'Cuba grid fails - minister', 'only the outlet’s own name is cut');
   assert.ok(tokens('Apagón en La Habana').includes('blackout'));
 });
 test('mirrors, fiction wikis and unnamed officials', () => {

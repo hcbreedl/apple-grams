@@ -5,7 +5,7 @@ export function h(tag, props, ...kids) {
   if (cls.length) el.className = cls.join(' ');
   if (props && (typeof props !== 'object' || props instanceof Node || Array.isArray(props))) { kids.unshift(props); props = null; }
   for (const [k, v] of Object.entries(props || {})) {
-    if (v == null || v === false) continue;
+    if (v == null) continue; if (k.startsWith('aria-')) { el.setAttribute(k, String(v)); continue; } if (v === false) continue;
     if (k === 'class') el.className = [el.className, v].filter(Boolean).join(' ');
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'style') Object.assign(el.style, v);
@@ -17,7 +17,17 @@ export function h(tag, props, ...kids) {
 }
 function add(el, kids) { for (const k of kids) { if (k == null || k === false) continue; if (Array.isArray(k)) add(el, k); else el.append(k instanceof Node ? k : String(k)); } }
 export function s(tag, attrs, ...kids) { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v); for (const k of kids.flat()) if (k != null) el.append(k instanceof Node ? k : String(k)); return el; }
-export function fill(el, ...kids) { el.replaceChildren(); add(el, kids); return el; }
+/** Replaces the content and puts the keyboard back where it was, with whatever was half typed. */
+export function fill(el, ...kids) {
+  const was = document.activeElement; const inside = was && was !== el && el.contains(was) ? spot(el, was) : null;
+  el.replaceChildren(); add(el, kids);
+  if (inside) { const to = find(el, inside); if (to && to !== document.activeElement) { to.focus({ preventScroll: true }); if (inside.text != null && 'value' in to && to.value !== inside.text) to.value = inside.text; if (inside.caret != null) try { to.setSelectionRange(inside.caret, inside.caret); } catch { /* not a text box */ } } }
+  return el;
+}
+const nameOf = (x) => x.id || x.dataset?.key || x.getAttribute('aria-label') || x.name || x.textContent.slice(0, 80);
+const typing = (x) => /^(TEXTAREA|INPUT)$/.test(x.tagName) && !['checkbox', 'radio', 'date', 'time', 'button'].includes(x.type);
+function spot(el, x) { const same = [...el.querySelectorAll(x.tagName)]; const named = same.filter((y) => nameOf(y) === nameOf(x)); return { tag: x.tagName, name: nameOf(x), nth: named.indexOf(x), text: typing(x) ? x.value : null, caret: typing(x) ? x.selectionStart : null }; }
+function find(el, s) { const named = [...el.querySelectorAll(s.tag)].filter((y) => nameOf(y) === s.name); return named[s.nth] || named[0] || null; }
 
 const PATHS = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l5 5', board: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z', map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14',
@@ -31,15 +41,16 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   let res;
   try { res = await fetch(`/api/${path}`, { method, signal, headers: method === 'GET' ? {} : { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) }); } catch (e) {
     if (e.name === 'AbortError') throw e;
-    throw new Error('Situation Desk is not running. Start it again, then reload this page.');
+    throw Object.assign(new Error('Situation Desk is not running. Start it again and this page will carry on.'), { kind: 'down' });
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status}).`), { kind: data.kind });
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status}).`), { kind: data.kind, current: data.current });
   return data;
 }
 export function toast(text, kind = 'info', action) {
   const el = h('div.toast', { class: kind }, icon(kind === 'error' ? 'alert' : 'check'), h('span', text), action && h('button.link', { onclick: () => { action.run(); el.remove(); } }, action.label));
-  document.getElementById('toasts').append(el); setTimeout(() => el.remove(), kind === 'error' ? 9000 : 5000);
+  const box = document.getElementById('toasts'); const top = [...document.querySelectorAll('dialog[open]')].at(-1); (top || box.parentElement).append(box); // a message behind an open dialog would be dimmed
+  box.append(el); setTimeout(() => el.remove(), kind === 'error' ? 9000 : 5000);
 }
 
 // ---------- time: always UTC first, local on hover ----------
@@ -55,7 +66,7 @@ export function timeEl(it, { word = false } = {}) {
 }
 
 export const STATUS = {
-  strong: ['good', 'check'], partial: ['info', 'half'], single: ['warning', 'one'], official: ['info', 'flag'], oneside: ['serious', 'scale'], social: ['serious', 'chat'], unrated: ['neutral', 'info'], factchecked: ['info', 'verify'], satire: ['neutral', 'info'],
+  strong: ['good', 'check'], partial: ['info', 'half'], single: ['warning', 'one'], official: ['info', 'flag'], oneside: ['serious', 'scale'], social: ['serious', 'chat'], unrated: ['neutral', 'info'], factchecked: ['info', 'verify'], disputed: ['serious', 'scale'], denial: ['warning', 'scale'], satire: ['neutral', 'info'],
 };
 export function badge(status, label) { const [tone, ic] = STATUS[status] || ['neutral', 'info']; return h('span.badge', { class: tone }, icon(ic, 13), label); }
 export function sev(level) { if (!level || level === 'info') return null; const m = { notice: ['info', 'info', 'Notice'], warning: ['warning', 'alert', 'Warning'], critical: ['critical', 'alert', 'Critical'] }[level]; return h('span.badge', { class: m[0] }, icon(m[1], 13), m[2]); }

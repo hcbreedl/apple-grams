@@ -104,6 +104,7 @@ export function nwsItem(connector, f, meta) {
   }, meta);
 }
 async function nws(connector, ctx, scope) {
+  if (!scope) throw new SourceError('The US weather service covers only the United States and its territories.', 'bad-input');
   const query = scope.national ? 'severity=Extreme,Severe' : scope.point ? `point=${scope.point.map((n) => n.toFixed(4)).join(',')}` : `area=${scope.states.map((s) => s.code).join(',')}`;
   const r = await ctx.getJSON(`https://api.weather.gov/alerts/active?status=actual&${query}`, { ttl: 120, headers: { accept: 'application/geo+json' }, maxBytes: 30e6 });
   const all = worstFirst(parseNWS(r.json).map((f) => nwsItem(connector, f, r)));

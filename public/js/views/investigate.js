@@ -60,8 +60,8 @@ export function investigateView(root, params) {
     const names = (m) => `${[...m.values()].slice(0, 7).join(', ')}${m.size > 7 ? ` and ${m.size - 7} more` : ''}`;
     const debunks = [...new Set(on.flatMap((x) => x.debunks || []))].map((id) => a.stories.find((y) => y.id === id)).filter(Boolean);
     const checks = [...new Map([...debunks, ...on.filter((x) => x.status === 'factchecked')].map((x) => [x.id, x])).values()];
-    const differ = on.filter((x) => x.conflicts.length); const denied = on.filter((x) => x.denials.length);
-    const newest = on.map((x) => x.latest?.time).filter(Boolean).sort().at(-1);
+    const differ = on.filter((x) => x.conflicts.length); const denied = on.filter((x) => x.denials.length || ['denial', 'disputed'].includes(x.status));
+    const newest = on.map((x) => x.latest).filter(Boolean).sort((p, r) => p.time.localeCompare(r.time)).at(-1);
     const failed = [...run.sources.values()].filter((x) => x.state === 'failed');
     const row = (label, ...v) => [h('dt', label), h('dd', ...v)];
     const list = (xs) => xs.slice(0, 4).map((x, i) => [i ? '; ' : '', h('button.link', { onclick: () => jump(x.id) }, x.headline)]);
@@ -72,7 +72,8 @@ export function investigateView(root, params) {
       checks.length > 0 && row('Fact-checks', h('b', String(checks.length)), ': ', list(checks)),
       differ.length > 0 && row('Figures differ', differ.slice(0, 3).map((x, i) => [i ? '; ' : '', x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', h('button.link', { onclick: () => jump(x.id) }, x.headline)])),
       denied.length > 0 && row('Denials', list(denied)),
-      newest && row('Newest report', utc(newest)),
+      newest && row('Newest report', utc(newest.time, newest.dateOnly)),
+      run.done && a.absent?.length > 0 && row('Not in any report', a.absent.map((w, i) => [i ? ', ' : '', h('b', `“${w}”`)]), '. That part of the question may be wrong, or the reports may word it differently.'),
       failed.length > 0 && row('Not checked', `${failed.map((f) => f.name).slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''} failed`)),
       h('p.muted.small', 'Newsrooms are counted across all matching stories, which may cover more than one event.'));
   }
@@ -107,9 +108,9 @@ export function investigateView(root, params) {
     const first = x.earliest && get(x.earliest.id);
     const toLink = (id) => { const t = run.analysis.stories.find((y) => y.id === id); return t && h('li', h('button.link', { onclick: () => jump(id) }, t.headline)); };
     return h('article.story', { class: isOpen ? 'open' : '', id: `story-${x.id}` },
-      h('div.story-top', badge(x.status, x.label), x.conflicts.length > 0 && h('span.badge.warning', icon('alert', 13), 'Figures differ'), x.denials.length > 0 && h('span.badge.warning', icon('alert', 13), 'Includes a denial'),
-        h('span.muted', x.latest ? `Latest ${utc(x.latest.time)}` : 'No date given')),
-      h('h3', h('button.plain', { onclick: toggle, 'aria-expanded': isOpen }, x.headline)),
+      h('div.story-top', badge(x.status, x.label), x.conflicts.length > 0 && h('span.badge.warning', icon('alert', 13), 'Figures differ'), x.denials.length > 0 && h('span.badge.warning', icon('alert', 13), 'Includes a denial'), x.checked && h('span.badge.info', icon('verify', 13), 'See the fact-check'),
+        h('span.muted', x.latest ? `Latest ${utc(x.latest.time, x.latest.dateOnly)}` : 'No date given')),
+      h('h3', h('button.plain', { onclick: toggle, 'aria-expanded': isOpen, dataset: { key: `head-${x.id}` } }, x.headline)),
       h('p.muted.story-line', `${x.results} result${x.results === 1 ? '' : 's'} from ${x.outlets} outlet${x.outlets === 1 ? '' : 's'}; ${x.independent} separate newsroom origin${x.independent === 1 ? '' : 's'}`, first && [' · Earliest found: ', first.url ? extLink(first.url, x.earliest.outlet) : x.earliest.outlet, `, ${utc(x.earliest.time, x.earliest.dateOnly)}`]),
       isOpen && h('div.story-body',
         h('ul.reasons', x.reasons.map((r) => h('li', r))),
@@ -117,7 +118,7 @@ export function investigateView(root, params) {
         x.debunks?.length > 0 && h('div.linked', h('strong', 'Fact-checks on this subject'), h('ul', x.debunks.map(toLink))),
         x.related?.stories.length > 0 && h('div.linked', h('strong', 'Possibly the same event, not counted above'), h('ul', x.related.stories.slice(0, 8).map(toLink))),
         items.slice(0, 60).map((i) => itemRow(i, { also: x.alsoIn[i.id] })), items.length > 60 && h('p.muted', `${items.length - 60} more not shown.`)),
-      h('button.link', { onclick: toggle }, isOpen ? 'Hide details' : `Show details and ${items.length} result${items.length === 1 ? '' : 's'}`));
+      h('button.link', { onclick: toggle, dataset: { key: `more-${x.id}` } }, isOpen ? 'Hide details' : `Show details and ${items.length} result${items.length === 1 ? '' : 's'}`));
   }
   const openGroups = new Set();
   function paintRecords() {

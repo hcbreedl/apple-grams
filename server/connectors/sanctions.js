@@ -6,7 +6,7 @@ import { DATA_DIR } from '../config.js';
 import { imoValid } from '../entity.js';
 import { HOST_PACING, SourceError, parseXML } from '../fetcher.js';
 import { makeItem } from '../item.js';
-import { countryByCode } from '../places.js';
+import { countriesIn, countryByCode } from '../places.js';
 import { cleanText, fold, toISO } from '../util.js';
 
 HOST_PACING['sanctionslistservice.ofac.treas.gov'] = 500; // no published limit; kept slow on purpose
@@ -368,6 +368,7 @@ function ofacList(id, label, listName, files) {
       const [alt, add, comments] = rest.map((r) => (r.status === 'fulfilled' ? decodeText(r.value.body) : ''));
       const notes = [];
       if (rest[0].status === 'rejected') throw new SourceError('OFAC’s alias file could not be downloaded, so names cannot be checked fully.', rest[0].reason.kind || 'error');
+      if (rest[1].status === 'rejected') notes.push('OFAC’s address file is missing, so an entry shown without an address may have one.');
       if (rest[2].status === 'rejected') notes.push('OFAC’s overflow file is missing, so a few identifiers may not be checked.');
       return { records: parseOFAC({ main: decodeText(main.value.body), alt, add, comments }, listName), listDate: lastModified(main.value), notes };
     },
@@ -511,7 +512,10 @@ const stem = (w) => w.replace(/(?:ies)$/, 'y').replace(/(?:'s|s)$/, '');
 const terms = (s) => uniq(nameTokens(s).filter((w) => w.length > 2 && !COMMON.has(w)).map(stem));
 /** Which entries talk about the question? One of one or two words, or at least two of several. */
 export function filterEntries(entries, q) {
-  const want = terms(`${q.text || ''} ${q.place?.name || ''}`); if (!want.length) return [];
+  // A question about a country is answered by any document that names it, or a place or people in it. "United States" says nothing in a US source.
+  const asked = [...new Set([...countriesIn(q.text || '').map((c) => c.iso2), q.place?.country].filter((c) => c && c !== 'US'))];
+  if (asked.length) return entries.filter((e) => { const named = countriesIn(`${e.title}. ${e.summary || ''}`).map((c) => c.iso2); return asked.some((c) => named.includes(c)); });
+  const want = terms(q.text || q.place?.name || '').filter((w) => !['united', 'state'].includes(w)); if (!want.length) return [];
   const need = want.length <= 2 ? want.length : 2;
   return entries.filter((e) => { const has = [...new Set(nameTokens(`${e.title} ${e.summary}`).map(stem))]; return want.filter((w) => has.some((x) => sameWord(w, x))).length >= need; });
 }

@@ -66,9 +66,9 @@ test('Google News: empty feed gives nothing, a web page is an error', () => {
   assert.throws(() => parseFeed('<html><body>Sorry</body></html>'), bad('bad-data'));
 });
 test('Google News: wording, edition and time span', () => {
-  const s = N.googleSearches(topic('Cuba blackout')); assert.equal(s.length, 2);
+  const all = N.googleSearches(topic('Cuba blackout')); assert.equal(all.length, 3); assert.match(decodeURIComponent(all[1].url), /site:reuters\.com OR site:apnews\.com/); const s = all.filter((x) => !/major/.test(x.label)); assert.equal(s.length, 2);
   assert.match(s[0].url, /hl=en-US&gl=US&ceid=US:en$/); assert.match(decodeURIComponent(s[0].url), /q=Cuba blackout when:3d&/); assert.match(s[1].url, /hl=es-419&gl=US&ceid=US:es-419$/); assert.match(decodeURIComponent(s[1].url), /apagón/);
-  const g = N.googleSearches(topic('GAESA', { variants: [{ lang: null, text: 'GAESA' }] })); assert.deepEqual(g.map((x) => x.edition), ['en', 'es']);
+  const g = N.googleSearches(topic('GAESA', { variants: [{ lang: null, text: 'GAESA' }] })); assert.deepEqual(g.map((x) => x.edition), ['en', 'en', 'es']);
   assert.match(N.googleQuery({ text: 'x' }, 6), /when:6h$/); assert.match(N.googleQuery({ text: 'x' }, 24 * 30), /when:30d$/); assert.match(N.googleQuery({ text: 'x' }, 24 * 800), /after:\d{4}-\d\d-\d\d$/);
   assert.deepEqual(N.googleSearches({ type: 'place', ids: { lat: 1, lon: 2 }, text: '1, 2', spanHours: 24 }), []);
 });
