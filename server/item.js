@@ -2,7 +2,7 @@
 //  - `time` is null when the source gives none (never guessed)
 //  - `timeKind` says what the time means
 //  - `retrievedAt` is when this dashboard fetched it
-import { cleanText, domainOf, hash, toISO } from './util.js';
+import { fold, cleanText, domainOf, hash, toISO } from './util.js';
 import { outletFor } from './outlets.js';
 
 export const KINDS = ['article', 'social', 'official', 'factcheck', 'event', 'alert', 'record', 'match', 'aircraft', 'vessel', 'infra', 'metric', 'reference'];
@@ -41,6 +41,12 @@ export function makeItem(connector, f, meta = {}) {
   };
 }
 
+/** For a desk about one part of the world: what names its subject first, newest first, then the rest. A general feed would otherwise bury it. */
+export function deskFirst(items, desk) {
+  const words = desk?.countries?.length ? (desk.match || []).map((w) => fold(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean) : []; if (!words.length) return { items, note: '' };
+  const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${words.join('|')})`, 'u'); const about = items.filter((i) => re.test(fold(`${i.title} ${i.summary}`)));
+  return { items: [...about, ...items.filter((i) => !about.includes(i))], note: about.length ? 'Items that name this desk’s subject come first.' : 'None of these names this desk’s subject.' };
+}
 /** In a chain of notices only the newest is current. Mutates and returns the list. */
 export function markSuperseded(items) {
   const newest = new Map();

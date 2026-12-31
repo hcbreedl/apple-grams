@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DATA_DIR } from '../config.js';
 import { imoValid } from '../entity.js';
 import { HOST_PACING, SourceError, parseXML } from '../fetcher.js';
-import { makeItem } from '../item.js';
+import { deskFirst, makeItem } from '../item.js';
 import { countriesIn, countryByCode } from '../places.js';
 import { cleanText, fold, toISO } from '../util.js';
 
@@ -550,7 +550,8 @@ const ofacActions = {
   },
   async panel(desk, ctx) {
     const r = await ctx.getFeed(ACTIONS, { ttl: 600 });
-    return { items: latest(r.entries, 12).map((e) => actionItem(ofacActions, e, r)), note: r.entries.length ? null : 'The feed is empty right now.' };
+    const { items, note } = deskFirst(latest(r.entries, 25).map((e) => actionItem(ofacActions, e, r)), desk);
+    return { items: items.slice(0, 12), note: r.entries.length ? note || null : 'The feed is empty right now.' };
   },
   panelTitle: 'US sanctions actions', panelTtl: 900,
 };

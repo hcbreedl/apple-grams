@@ -1,7 +1,7 @@
 // US government documents, statements, travel advice, Congress and federal courts.
 import { defineKey, getKey } from '../config.js';
 import { HOST_PACING, SourceError } from '../fetcher.js';
-import { makeItem } from '../item.js';
+import { deskFirst, makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
 import { cleanText, fold, toISO } from '../util.js';
 import { googleQuery, parseGoogleNews } from './news.js';
@@ -99,7 +99,7 @@ function feedConnector(c, feeds, forCompany) {
     const items = dedupe(got.flatMap((r) => filterEntries(r.entries, { ...q, text: subject(q) }).map((e) => feedItem(c, e, r))));
     return { items: items.slice(0, 40), note: [`Checked only the ${nf(got.reduce((n, r) => n + r.entries.length, 0))} newest posts, by title and summary.`, ...missing].join(' ') };
   };
-  c.panel = async (desk, ctx) => { const { feeds: got, missing } = await load(feeds, ctx); return { items: dedupe(got.flatMap((r) => latest(r.entries, 15).map((e) => feedItem(c, e, r)))).slice(0, 20), note: missing.join(' ') || null }; };
+  c.panel = async (desk, ctx) => { const { feeds: got, missing } = await load(feeds, ctx); const { items, note } = deskFirst(dedupe(got.flatMap((r) => r.entries.map((e) => feedItem(c, e, r)))), desk); return { items: items.slice(0, 20), note: [note, ...missing].filter(Boolean).join(' ') || null }; };
   return c;
 }
 const whiteHouse = feedConnector({

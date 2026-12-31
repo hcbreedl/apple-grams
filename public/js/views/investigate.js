@@ -40,7 +40,7 @@ export function investigateView(root, params) {
     fill(el.head,
       h('div', h('h1', run.query.text || q), run.query.why && h('p.muted', `Treated as: ${types[cur] || cur}. ${run.query.why}.`, run.query.place ? ` Place: ${run.query.place.name}.` : '')),
       h('div.filters',
-        h('label', 'Look back', h('select', { onchange: (e) => set('span', e.target.value) }, SPANS.map(([v, n]) => h('option', { value: v, selected: String(v) === String(span) }, n)))),
+        h('label', 'Look back', h('select', { onchange: (e) => set('span', e.target.value) }, (SPANS.some(([v]) => String(v) === String(span)) ? SPANS : [...SPANS, [span, span % 24 ? `${span} hours` : `${span / 24} days`]].sort((x, y) => x[0] - y[0])).map(([v, n]) => h('option', { value: v, selected: String(v) === String(span) }, n)))),
         h('label', 'Treat as', h('select', { onchange: (e) => set('type', e.target.value) }, h('option', { value: '' }, 'Automatic'), Object.entries(types).map(([v, n]) => h('option', { value: v, selected: v === type }, n)))),
         h('button.btn', { onclick: async () => { try { await api('watches', { method: 'POST', body: { query: q, type: type || null, deskId: state.desk?.id } }); toast('Watching. New results will appear under Watches.'); notify('watches'); } catch (e) { toast(e.message, 'error'); } } }, icon('watch'), 'Watch')));
   }
@@ -61,6 +61,9 @@ export function investigateView(root, params) {
     const debunks = [...new Set(on.flatMap((x) => x.debunks || []))].map((id) => a.stories.find((y) => y.id === id)).filter(Boolean);
     const checks = [...new Map([...debunks, ...on.filter((x) => x.status === 'factchecked')].map((x) => [x.id, x])).values()];
     const differ = on.filter((x) => x.conflicts.length); const denied = on.filter((x) => x.denials.length || ['denial', 'disputed'].includes(x.status));
+    // One line per figure, pointing at the headline that says whose figure it is. Stories whose reports disagree are listed under "Figures differ".
+    const byFigure = new Map(); for (const x of on) for (const g of x.figures || []) if (g.values.length === 1) { const k = `${g.metric}|${g.values[0]}`; const had = byFigure.get(k); if (had) had.reports += g.outlets.length; else byFigure.set(k, { ...g, id: x.id, headline: x.headline, reports: g.outlets.length }); }
+    const given = [...byFigure.values()];
     const newest = on.map((x) => x.latest).filter(Boolean).sort((p, r) => p.time.localeCompare(r.time)).at(-1);
     const failed = [...run.sources.values()].filter((x) => x.state === 'failed');
     const row = (label, ...v) => [h('dt', label), h('dd', ...v)];
@@ -71,6 +74,7 @@ export function investigateView(root, params) {
       side.size > 0 && row('Interested parties', `${names(side)}`),
       checks.length > 0 && row('Fact-checks', h('b', String(checks.length)), ': ', list(checks)),
       differ.length > 0 && row('Figures differ', differ.slice(0, 3).map((x, i) => [i ? '; ' : '', x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', h('button.link', { onclick: () => jump(x.id) }, x.headline)])),
+      given.length > 0 && row('Figures reported', given.slice(0, 5).map((g, i) => [i ? '; ' : '', h('b', `${g.metric}: ${g.values[0].toLocaleString()}`), g.reports > 1 ? ` (${g.reports} reports)` : '', ' in ', h('button.link', { onclick: () => jump(g.id) }, g.headline)])),
       denied.length > 0 && row('Denials', list(denied)),
       newest && row('Newest report', utc(newest.time, newest.dateOnly)),
       run.done && a.absent?.length > 0 && row('Not in any report', a.absent.map((w, i) => [i ? ', ' : '', h('b', `“${w}”`)]), '. That part of the question may be wrong, or the reports may word it differently.'),

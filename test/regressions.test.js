@@ -111,3 +111,17 @@ test('a second start opens the first copy instead of sharing its files', async (
   const b = start(port); await said(b, new RegExp(`already running at http://localhost:${at}`)); assert.equal(await new Promise((r) => { b.on('exit', r); }), 0);
   a.kill(); await new Promise((r) => { a.on('exit', r); }); assert.ok(!fs.existsSync(path.join(data, 'running.json'))); other.close(); fs.rmSync(data, { recursive: true, force: true });
 });
+test('posts about the desk’s subject come before the rest of a general feed', async () => {
+  const { deskFirst } = await import('../server/item.js'); const list = ['Copper tariffs', 'Joint declaration on Cuba', 'Holiday message'].map((title) => item({ title, key: title }));
+  const r = deskFirst(list, { countries: ['CU'], match: ['cuba'] }); assert.equal(r.items[0].title, 'Joint declaration on Cuba'); assert.equal(r.items.length, 3); assert.match(r.note, /come first/);
+  assert.match(deskFirst([list[0]], { countries: ['CU'], match: ['cuba'] }).note, /None of these/); assert.equal(deskFirst(list, { countries: [], match: ['cuba'] }).items[0].title, 'Copper tariffs');
+});
+test('casualty figures are listed even when only one report gives them', () => {
+  const s = analyze([makeItem(src, { kind: 'article', title: 'Cuba says one person was injured in Havana strike and reports no deaths', url: 'https://www.reuters.com/9', outletName: 'Reuters', time: '2026-12-30T10:00:00Z', timeKind: 'published' })], 'Havana strike').stories[0];
+  assert.deepEqual(s.figures.map((f) => [f.metric, f.values]), [['Deaths', [0]], ['Injured', [1]]]);
+});
+test('the board leads with what many outlets carry, and one busy site cannot fill it', async () => {
+  const { lead } = await import('../server/headlines.js'); const at = (h) => ({ time: new Date(Date.now() - h * 3600e3).toISOString() });
+  const minor = Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, outlets: 1, independent: 1, status: 'single', origins: [{ owner: 'cibercuba.com' }], latest: at(0.1 * i) }));
+  const r = lead([...minor, { id: 'big', outlets: 9, independent: 6, status: 'corroborated', origins: [], latest: at(9) }]); assert.equal(r[0].id, 'big'); assert.equal(r.length, 3);
+});

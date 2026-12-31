@@ -72,9 +72,9 @@ const NOT_COUNT = '(?<!\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|de
 const N = `${NOT_COUNT}(\\d{1,3}(?:[,.]\\d{3})+|\\d+(?:\\.\\d+)?|${Object.keys(WORDNUM).filter((w) => WORDNUM[w]).join('|')})`;
 const METRICS = [
   ['Deaths', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|civilians\\s+|soldiers\\s+|others\\s+|migrants\\s+|children\\s+|miners\\s+)?(?:are\\s+|were\\s+|have\\s+been\\s+)?(?:killed|dead|deaths?|died|die|muert[oa]s?|muertes?|fallecid[oa]s?|fatalities|v[íi]ctimas mortales)\\b`, 'gi'), new RegExp(`\\b(?:kills?|killed|killing|death toll (?:rises to|climbs to|reaches|at|of|hits))\\s+(?:at least\\s+|more than\\s+|over\\s+|nearly\\s+|about\\s+)?${N}\\b(?!\\s*-?\\s*(?:%|percent|years?|hours?|days?|months?|weeks?|miles?|km|injur|wound|hurt))`, 'gi'), new RegExp(`\\b(?:death )?toll\\s+(?:is\\s+|was\\s+)?(?:lowered|cut|revised|reduced|raised|down|up)\\s+(?:down\\s+|up\\s+)?to\\s+${N}\\b`, 'gi'), /\b(no) one (?:was |is |has been )?(?:killed|died)\b/gi, /\b(no) (?:deaths|fatalities)\b/gi, /\b(nadie|sin) (?:muri[óo]|muertos|v[íi]ctimas mortales)\b/gi, new RegExp(`\\b(?:mueren|muere|matan|mata)\\s+(?:al menos\\s+|m[áa]s de\\s+)?${N}\\b`, 'gi')]],
-  ['Injured', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|others\\s+)?(?:are\\s+|were\\s+)?(?:injured|wounded|hurt|herid[oa]s?|lesionad[oa]s?)\\b`, 'gi'), new RegExp(`\\b(?:injures?|wounds?)\\s+(?:at least\\s+|more than\\s+)?${N}\\b`, 'gi')]],
-  ['Missing', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|others\\s+)?(?:are\\s+|were\\s+)?(?:missing|desaparecidos)\\b`, 'gi')]],
-  ['Arrested', [new RegExp(`\\b${N}\\s+(?:people\\s+|personas\\s+|protesters\\s+)?(?:are\\s+|were\\s+)?(?:arrested|detained|detenidos|arrestados)\\b`, 'gi')]],
+  ['Injured', [new RegExp(`\\b${N}\\s+(?:people\\s+|persons?\\s+|personas?\\s+|civilians?\\s+|civiles\\s+|civil\\s+|soldiers?\\s+|militares\\s+|others\\s+)?(?:is\\s+|are\\s+|was\\s+|were\\s+|result[óo]\\s+|resultaron\\s+|has\\s+been\\s+|have\\s+been\\s+)?(?:injured|wounded|hurt|herid[oa]s?|lesionad[oa]s?)\\b`, 'gi'), new RegExp(`\\b(?:injures?|wounds?)\\s+(?:at least\\s+|more than\\s+)?${N}\\b`, 'gi')]],
+  ['Missing', [new RegExp(`\\b${N}\\s+(?:people\\s+|persons?\\s+|personas?\\s+|civilians?\\s+|civiles\\s+|civil\\s+|soldiers?\\s+|militares\\s+|others\\s+)?(?:is\\s+|are\\s+|was\\s+|were\\s+|result[óo]\\s+|resultaron\\s+|has\\s+been\\s+|have\\s+been\\s+)?(?:missing|desaparecidos)\\b`, 'gi')]],
+  ['Arrested', [new RegExp(`\\b${N}\\s+(?:people\\s+|persons?\\s+|personas?\\s+|civilians?\\s+|civiles\\s+|civil\\s+|soldiers?\\s+|militares\\s+|protesters\\s+)?(?:is\\s+|are\\s+|was\\s+|were\\s+|result[óo]\\s+|resultaron\\s+|has\\s+been\\s+|have\\s+been\\s+)?(?:arrested|detained|detenidos|arrestados)\\b`, 'gi')]],
   ['Magnitude', [/\b(?:magnitude|magnitud|mag\.?|M)[-\s]?(?:de\s)?(\d[.,]\d)\b/gi, /\b(\d[.,]\d)[-\s](?:magnitude|grados)\b/gi]],
 ];
 export function numbersIn(text) {
@@ -259,6 +259,7 @@ function summarise(members) {
   const conflicts = [];
   const metrics = new Map();
   for (const m of members) for (const n of m.numbers) { if (!metrics.has(n.metric)) metrics.set(n.metric, []); metrics.get(n.metric).push({ ...n, id: m.item.id, outlet: m.item.outlet.name, time: m.item.time }); }
+  const figures = [...metrics].map(([metric, vals]) => ({ metric, values: [...new Set(vals.map((v) => v.value))].sort((a, b) => a - b), outlets: [...new Set(vals.map((v) => v.outlet))] }));
   for (const [metric, vals] of metrics) {
     const distinct = [...new Set(vals.map((v) => v.value))].sort((a, b) => a - b);
     if (distinct.length > 1) conflicts.push({ metric, low: distinct[0], high: distinct.at(-1), values: vals.sort((a, b) => String(a.time).localeCompare(String(b.time))) });
@@ -309,7 +310,7 @@ function summarise(members) {
   return {
     id: lead.item.id, headline: shownTitle(lead.item), lang: lead.item.lang, status, label, reasons,
     origins: list, independent: independent.length, anonymous: anon, outlets: outlets.size, results: members.length, copies,
-    conflicts, denials: denials.length && denials.length < members.length ? denials : [],
+    conflicts, figures, denials: denials.length && denials.length < members.length ? denials : [],
     earliest: earliest && { time: earliest.item.time, id: earliest.item.id, outlet: earliest.item.outlet.name, timeKind: earliest.item.timeKind, dateOnly: earliest.item.dateOnly },
     latest: latest && { time: latest.item.time, id: latest.item.id, dateOnly: Boolean(latest.item.dateOnly) },
     tiers: Object.fromEntries(Object.keys(TIERS).map((t) => [t, members.filter((m) => m.item.outlet.tier === t).length]).filter(([, n]) => n)),

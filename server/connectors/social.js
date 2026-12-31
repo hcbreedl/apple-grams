@@ -1,6 +1,6 @@
 // Public posts. Leads, not evidence.
 import { defineKey } from '../config.js';
-import { makeItem } from '../item.js';
+import { deskFirst, makeItem } from '../item.js';
 import { HOST_PACING, SourceError } from '../fetcher.js';
 import { cleanText, sinceISO } from '../util.js';
 import { tokens } from '../analyze.js';
@@ -194,8 +194,9 @@ const telegram = {
   async panel(desk, ctx) {
     const channels = channelsFor(desk, desk?.countries || [], { cyber: desk?.id === 'cyber' });
     const { ok, failed } = await settle(channels.map((c) => ({ label: c.name, c, run: async () => { const r = await ctx.getText(`https://t.me/s/${c.handle}`, { ttl: 240, timeout: 12000, retries: 0, signal: ctx.signal }); return { r, ...parseTelegram(r.text) }; } })));
-    const items = ok.flatMap(({ c, value: v }) => v.posts.slice(-8).map((p) => telegramItem(c, p, v.r)));
-    return { items: dedupe(items).sort(byNewest).slice(0, 60), note: joinNotes(`Latest posts from ${ok.map((o) => o.c.name).join(', ')}.`, failed.length && `No reply from ${failed.map((f) => f.label).join(', ')}.`) };
+    const items = ok.flatMap(({ c, value: v }) => v.posts.map((p) => telegramItem(c, p, v.r)));
+    const { items: sorted, note } = deskFirst(dedupe(items).sort(byNewest), desk);
+    return { items: sorted.slice(0, 60), note: joinNotes(note, `Latest posts from ${ok.map((o) => o.c.name).join(', ')}.`, failed.length && `No reply from ${failed.map((f) => f.label).join(', ')}.`) };
   },
 };
 

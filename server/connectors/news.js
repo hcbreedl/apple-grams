@@ -83,14 +83,22 @@ export function googleQuery(w, spanHours) {
 const EDITION = { en: 'hl=en-US&gl=US&ceid=US:en', es: 'hl=es-419&gl=US&ceid=US:es-419' };
 // Google's first 100 results are often all small outlets. A second search asks newsrooms known for their own reporting by name.
 const MAJORS = ['reuters.com', 'apnews.com', 'afp.com', 'bbc.com', 'nytimes.com', 'washingtonpost.com', 'wsj.com', 'cnn.com', 'npr.org', 'cbsnews.com', 'nbcnews.com', 'theguardian.com', 'aljazeera.com', 'bloomberg.com', 'ft.com', 'axios.com', 'politico.com', 'miamiherald.com', 'elpais.com', 'efe.com'];
+const editionURL = (text, edition) => `https://news.google.com/rss/search?q=${encodeURIComponent(text)}&${EDITION[edition]}`;
+/** What Google News lists for a desk over the last day: major newsrooms, everyone, and the Spanish edition where it fits. The world desk uses Google's own front pages. */
+export function googleForDesk(desk) {
+  if (!desk.query) return [['Google News front page', `https://news.google.com/rss?${EDITION.en}`], ['Google News world page', `https://news.google.com/rss/headlines/section/topic/WORLD?${EDITION.en}`]].map(([name, url]) => ({ name, url, edition: 'en' }));
+  const names = (desk.countries || []).map((c) => countryByCode(c)?.name).filter(Boolean); const any = (names.length ? names : desk.match?.length ? desk.match : [desk.query]).slice(0, 8).map((w) => (/\s/.test(w) ? `"${w}"` : w));
+  const text = any.length > 1 ? `(${any.join(' OR ')})` : any[0]; const out = [{ name: 'Google News, major newsrooms', edition: 'en', url: editionURL(googleQuery({ text, sites: MAJORS }, 30), 'en') }, { name: 'Google News', edition: 'en', url: editionURL(googleQuery({ text }, 30), 'en') }];
+  if ((desk.countries || []).some((c) => SPANISH.has(c))) out.push({ name: 'Google News in Spanish', edition: 'es', url: editionURL(googleQuery({ text }, 30), 'es') });
+  return out;
+}
 export function googleSearches(q) {
   const words = newsWordings(q);
   const list = words.map((w) => ({ w, edition: w.lang === 'es' ? 'es' : 'en' }));
   // Names and untranslatable words still need the Spanish edition when the subject is a Spanish-speaking country.
   if (words.length && !words.some((w) => w.lang === 'es') && spanishPlace(q)) list.push({ w: words[0], edition: 'es' });
-  const url = (text, edition) => `https://news.google.com/rss/search?q=${encodeURIComponent(text)}&${EDITION[edition]}`;
-  const out = list.map(({ w, edition }) => ({ edition, label: edition === 'es' ? 'The Spanish search' : 'The English search', url: url(googleQuery(w, q.spanHours), edition) }));
-  if (words.length && ['topic', 'place', 'person', 'company'].includes(q.type)) out.splice(1, 0, { edition: 'en', label: 'The search of major newsrooms', url: url(googleQuery({ ...words[0], sites: MAJORS }, q.spanHours), 'en') });
+  const out = list.map(({ w, edition }) => ({ edition, label: edition === 'es' ? 'The Spanish search' : 'The English search', url: editionURL(googleQuery(w, q.spanHours), edition) }));
+  if (words.length && ['topic', 'place', 'person', 'company'].includes(q.type)) out.splice(1, 0, { edition: 'en', label: 'The search of major newsrooms', url: editionURL(googleQuery({ ...words[0], sites: MAJORS }, q.spanHours), 'en') });
   return out;
 }
 /** Google adds " - Publisher" to each headline and names the publisher in <source url>. That publisher is the outlet, never Google. */

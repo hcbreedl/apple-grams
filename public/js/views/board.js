@@ -10,6 +10,7 @@ export function boardView(root) {
   const grid = h('div.packed');
   fill(root, h('div.page-head', h('div', h('h1', desk.name), h('p.muted', desk.about)), h('div.row', desk.query && h('button.btn.primary', { onclick: () => go('investigate', { q: desk.query }) }, icon('search'), 'Investigate this situation'))),
     desk.searches?.length ? h('div.row.quick', desk.searches.map((s) => h('button.chip', { onclick: () => go('investigate', { q: s }) }, s))) : null, h('div.grid', lead), grid);
+  let leadTimer = null;
   loadLead();
   const order = ['conflict', 'hazard', 'official', 'sanctions', 'law', 'outage', 'air', 'sea', 'cyber', 'market', 'people', 'reference'];
   const usable = [...state.meta.panels].filter((p) => !p.needsKey.length).sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
@@ -38,7 +39,6 @@ export function boardView(root) {
   };
   deal(); const sized = new ResizeObserver(deal); sized.observe(grid);
 
-  let leadTimer = null;
   async function loadLead() {
     clearTimeout(leadTimer);
     const paint = (d) => {
