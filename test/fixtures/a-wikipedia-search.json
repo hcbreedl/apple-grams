@@ -1,0 +1,3 @@
+{"_origin":"constructed from https://www.mediawiki.org/wiki/API:Search with generator=search","batchcomplete":true,"query":{"pages":[
+{"pageid":2,"ns":0,"title":"Second hit","index":2,"extract":"","fullurl":"https://en.wikipedia.org/wiki/Second_hit"},
+{"pageid":1,"ns":0,"title":"2024–2026 Cuba blackouts","index":1,"extract":"A series of nationwide power failures.","fullurl":"https://en.wikipedia.org/wiki/Cuba_blackouts","revisions":[{"timestamp":"2026-12-31T09:10:11Z"}]}]}}

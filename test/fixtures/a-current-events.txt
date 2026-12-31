@@ -1,0 +1,14 @@
+{{Current events|year=2026|month=12|day=30|content=
+<!-- Origin: constructed from the layout of https://en.wikipedia.org/wiki/Portal:Current_events. Events are invented. -->
+<!-- All news items below this line -->
+'''Armed conflicts and attacks'''
+*[[Example war]]
+**[[2026 Example offensive|Example offensive]]
+***Twelve people are killed in a strike on [[Example City]], the ''Defence Ministry'' says. [https://www.reuters.com/world/example (Reuters)] [https://apnews.com/article/example (AP)]
+**A ceasefire proposal is rejected. [https://www.bbc.com/news/example ([[BBC News]])]
+
+'''Disasters and accidents'''
+*[[2026 Cuba blackout]]
+**Cuba's grid collapses again.{{citation needed}} [https://www.france24.com/en/example (France 24)]
+*A line with no source is not an event.
+<!-- All news items above this line -->}}

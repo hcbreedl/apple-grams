@@ -1,5 +1,5 @@
 // RSS 2.0, RSS 1.0 (RDF) and Atom → plain entries.
-import { getXML, parseXML, SourceError } from './fetcher.js';
+import { forget, getXML, parseXML, SourceError } from './fetcher.js';
 import { cleanText, toISO } from './util.js';
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
@@ -32,5 +32,5 @@ export function entriesFromXML(doc) {
   });
   return { title, entries };
 }
-export async function getFeed(url, opts) { const r = await getXML(url, { ttl: 300, ...opts }); return { ...r, ...entriesFromXML(r.xml) }; }
+export async function getFeed(url, opts) { const r = await getXML(url, { ttl: 300, ...opts }); try { return { ...r, ...entriesFromXML(r.xml) }; } catch (e) { forget([r.key]); throw e; } }
 export function parseFeed(text) { return entriesFromXML(parseXML(text)); }

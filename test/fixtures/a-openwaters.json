@@ -1,0 +1,5 @@
+{"_origin":"first ship is the example in https://github.com/openwatersio/aiscast server/openapi.json; the others are constructed from the same file","type":"FeatureCollection","features":[
+{"type":"Feature","id":368168720,"geometry":{"type":"Point","coordinates":[-70.63165,41.680075]},"properties":{"mmsi":368168720,"kind":"vessel","name":"CERULEAN","type":36,"cog":237.4,"sog":0,"heading":237,"nav_status":0,"position_at":"2026-08-20T19:10:04Z","seen":"2026-08-20T19:12:31Z","source":"udp:84a377dcf41b","station":"udp:84a377dcf41b","msg_type":"StaticDataReport"}},
+{"type":"Feature","id":323000001,"geometry":null,"properties":{"mmsi":323000001,"kind":"vessel","type":80,"flag":"CU","imo":9540273,"seen":"2026-08-20T19:12:31Z","source":"x","station":"x","msg_type":"StaticDataReport"}},
+{"type":"Feature","id":993672000,"geometry":{"type":"Point","coordinates":[-80,24]},"properties":{"mmsi":993672000,"kind":"aton","seen":"2026-08-20T19:12:31Z","source":"x","station":"x","msg_type":"AidsToNavigationReport"}}
+],"attribution":{"udp":"Open Waters AIS (https://openwaters.io/ais/)"},"truncated":true}

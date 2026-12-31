@@ -1,0 +1,3 @@
+{"_origin":"constructed from the reference at https://developers.google.com/fact-check/tools/api/reference/rest/v1alpha1/claims/search; claims are invented","claims":[
+{"text":"Video shows an explosion in Havana on Tuesday","claimant":"Social media users","claimDate":"2026-12-28T00:00:00Z","claimReview":[{"publisher":{"name":"AFP Fact Check","site":"factcheck.afp.com"},"url":"https://factcheck.afp.com/doc.example","title":"Old footage from Beirut shared as Havana","reviewDate":"2026-12-29T00:00:00Z","textualRating":"False","languageCode":"en"}]},
+{"text":"A claim with no date or rating","claimReview":[{"publisher":{"site":"maldita.es"},"url":"https://maldita.es/example"}]}],"nextPageToken":"abc"}

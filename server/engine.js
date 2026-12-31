@@ -5,15 +5,16 @@ import { detect } from './entity.js';
 import { analyze } from './analyze.js';
 import { markSuperseded } from './item.js';
 import { getKey, getSettings } from './config.js';
-import { get, getJSON, getText, getXML, recordHealth, SourceError, redact } from './fetcher.js';
+import { get, getJSON, getText, getXML, forget, recordHealth, SourceError, redact } from './fetcher.js';
 import { getFeed } from './feeds.js';
 import { getDesk } from './desks.js';
 import { resolvePlace } from './places.js';
 import { variants } from './languages.js';
 
 export function makeCtx(signal) {
-  const w = (fn) => (url, opts = {}) => fn(url, { signal, ...opts });
-  return { get: w(get), getText: w(getText), getJSON: w(getJSON), getXML: w(getXML), getFeed: w(getFeed), getKey, settings: getSettings(), signal };
+  const keys = []; // which saved replies this source used, in case they prove unreadable
+  const w = (fn) => async (url, opts = {}) => { const r = await fn(url, { signal, ...opts }); if (r?.key) keys.push(r.key); return r; };
+  return { keys, get: w(get), getText: w(getText), getJSON: w(getJSON), getXML: w(getXML), getFeed: w(getFeed), getKey, settings: getSettings(), signal };
 }
 export const missingKeys = (c) => c.keys.filter((k) => !getKey(k));
 
@@ -24,9 +25,10 @@ export async function run(connector, method, arg, signal) {
   const started = Date.now();
   const limit = AbortSignal.timeout(connector.timeout || 30000);
   const sig = signal ? AbortSignal.any([signal, limit]) : limit;
+  const ctx = makeCtx(sig);
   try {
     const out = await Promise.race([
-      connector[method](arg, makeCtx(sig)),
+      connector[method](arg, ctx),
       new Promise((_, rej) => { limit.addEventListener('abort', () => rej(new SourceError('The source did not answer in time.', 'timeout')), { once: true }); }),
     ]);
     const items = markSuperseded(out?.items || []);
@@ -37,6 +39,7 @@ export async function run(connector, method, arg, signal) {
     if (signal?.aborted) return { ...base, state: 'cancelled', items: [] };
     const known = e instanceof SourceError;
     if (!known) console.error(`[${connector.id}]`, redact(e.stack || e));
+    if (!known || e.kind === 'bad-data') forget(ctx.keys);
     const kind = known ? e.kind : 'error';
     const message = known ? redact(e.message) : 'This source’s reply could not be read. Its format may have changed.';
     if (kind === 'not-found' && connector.emptyOn404) { recordHealth(connector.id, true, { latencyMs: Date.now() - started, count: 0 }); return { ...base, state: 'empty', items: [], ms: Date.now() - started }; }

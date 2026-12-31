@@ -156,3 +156,5 @@ label.stack{font-weight:600;color:var(--ink);margin:10px 0 4px}label.stack:first
 table.sources { table-layout: fixed; } table.sources th:nth-child(3) { width: 30%; } table.sources td .badge + .link, table.sources td .badge + button { margin-left: 8px; }
 .card + .block { margin-top: 20px; } .watch .row { margin-top: 10px; }
 .packed { display: flex; gap: 16px; align-items: flex-start; } .pack-col { flex: 1 1 0; min-width: 0; display: grid; gap: 16px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 14px; } .more { margin-top: 16px; }
+.dialog .fields { grid-template-columns: 1fr 1fr; } @media (max-width: 560px) { .dialog .fields { grid-template-columns: 1fr; } }

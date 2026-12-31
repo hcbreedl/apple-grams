@@ -26,6 +26,7 @@ export function saveDesk(input) {
   };
   const match = (input.match || []).map((s) => cleanText(s).slice(0, 40).toLowerCase()).filter((s) => s.length > 2).slice(0, 30);
   if (match.length) desk.match = match;
+  desk.panels = (input.panels || []).map(String).filter((p) => /^[\w-]{1,40}$/.test(p)).slice(0, 60);
   const zoneOK = (z) => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
   desk.clocks = (input.clocks || []).filter((c) => Array.isArray(c) && zoneOK(c[0])).map(([z, n]) => [z, cleanText(n).slice(0, 30) || z]).slice(0, 4);
   const p = input.point; if (p && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && zoneOK(p.zone)) desk.point = { lat: Number(p.lat), lon: Number(p.lon), zone: p.zone };

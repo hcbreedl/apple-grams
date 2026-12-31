@@ -1,0 +1,3 @@
+{"_origin":"constructed from the UCDP API field list at https://ucdp.uu.se/apidocs/; events are invented","TotalCount":2,"TotalPages":1,"PreviousPageUrl":"","NextPageUrl":"","Result":[
+{"id":500001,"date_start":"2026-10-03T00:00:00","date_end":"2026-10-05T00:00:00","country":"Haiti","side_a":"Gang A","side_b":"Gang B","type_of_violence":2,"best":7,"high":12,"low":5,"latitude":18.55,"longitude":-72.33,"where_prec":1,"where_coordinates":"Port-au-Prince city","source_headline":"Example headline"},
+{"id":500002,"date_start":"","country":"Haiti","side_a":"Gang A","side_b":"Civilians","type_of_violence":3,"best":0,"high":"","low":0,"latitude":"","longitude":"","where_prec":5}]}

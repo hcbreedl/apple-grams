@@ -25,7 +25,7 @@ function paintClock() { const now = Date.now(); const zones = [['UTC', 'UTC'], [
 let lastHash = '#/investigate';
 function render() {
   const { view, params } = current(); const def = VIEWS[view] || VIEWS.board; if (view === 'investigate') { lastHash = location.hash; search.value = params.get('q') || search.value; }
-  try { cleanup?.(); } catch (e) { console.error(e); } cleanup = null; main.className = `v-${view}`; main.replaceChildren(); document.title = `${view === 'investigate' && params.get('q') ? params.get('q') : def[0]} · Situation Desk`;
+  try { cleanup?.(); } catch (e) { console.error(e); } cleanup = null; document.querySelectorAll('dialog[open]').forEach((d) => d.close()); main.className = `v-${view}`; main.replaceChildren(); document.title = `${view === 'investigate' && params.get('q') ? params.get('q') : def[0]} · Situation Desk`;
   try { cleanup = def[2](main, params); } catch (e) { console.error(e); fill(main, h('div.empty', h('strong', 'This page could not be shown'), h('p', e.message))); }
   paintNav(); if (shownView !== view) { window.scrollTo(0, 0); if (shownView) main.focus({ preventScroll: true }); } shownView = view;
 }
@@ -35,7 +35,7 @@ async function countWatches() { try { const { watches } = await api('watches'); 
   try { await loadMeta(); } catch (e) { fill(app, h('div.empty', h('strong', 'Situation Desk could not start'), h('p', e.message), h('button.btn', { onclick: () => location.reload() }, 'Try again'))); return; }
   fill(app, nav, h('div.body', h('header.top', h('form.search', { role: 'search', onsubmit: submit }, icon('search', 18), search, hint, h('button.btn.primary', 'Investigate')), h('label.desk', h('span', 'Desk'), deskSel), clock), main));
   paintDesks(); paintClock(); setInterval(paintClock, 10000); render(); countWatches();
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', render); main.addEventListener('redraw', render);
   subscribe((x) => { if (['desk', 'meta'].includes(x)) { paintDesks(); paintClock(); } if (['watches', 'watch-hit'].includes(x)) countWatches(); if (x === 'last') paintNav(); });
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); search.focus(); search.select(); } });
   const events = new EventSource('/api/events'); events.addEventListener('checked', () => notify('watch-hit')); events.addEventListener('watch', (e) => { const d = JSON.parse(e.data); notify('watch-hit'); toast(`${d.count} new for “${d.query}”`, 'info', { label: 'Open', run: () => go('watches') }); if (state.meta.settings.notifications && 'Notification' in window && Notification.permission === 'granted') new Notification(`${d.count} new: ${d.query}`, { body: d.top }); });

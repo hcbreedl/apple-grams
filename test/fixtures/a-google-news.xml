@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Origin: constructed from the published shape of https://news.google.com/rss/search?q=Cuba+blackout+when:2d&hl=en-US&gl=US&ceid=US:en. Headlines are invented. -->
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>
+<title>"Cuba blackout when:2d" - Google News</title><link>https://news.google.com/search?q=Cuba</link>
+<item><title>Cuba's grid fails for the third time this month - Reuters</title><link>https://news.google.com/rss/articles/CBMiAAA?oc=5</link><guid isPermaLink="false">CBMiAAA</guid><pubDate>Thu, 31 Dec 2026 13:02:00 GMT</pubDate><description>&lt;a href="https://news.google.com/rss/articles/CBMiAAA?oc=5" target="_blank"&gt;Cuba's grid fails for the third time this month&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Reuters&lt;/font&gt;</description><source url="https://www.reuters.com">Reuters</source></item>
+<item><title>Statement on power aid - Update - U.S. Department of State (.gov)</title><link>https://news.google.com/rss/articles/CBMiBBB?oc=5</link><guid isPermaLink="false">CBMiBBB</guid><pubDate>Thu, 31 Dec 2026 11:00:00 GMT</pubDate><description></description><source url="https://www.state.gov">U.S. Department of State (.gov)</source></item>
+<item><title>Lights out in Matanzas - Some Local Paper</title><link>https://news.google.com/rss/articles/CBMiCCC?oc=5</link><guid isPermaLink="false">CBMiCCC</guid></item>
+<item><title>An old blackout story - Example Gazette</title><link>https://news.google.com/rss/articles/CBMiDDD?oc=5</link><guid isPermaLink="false">CBMiDDD</guid><pubDate>Mon, 02 Mar 2020 08:00:00 GMT</pubDate><source url="https://gazette.example">Example Gazette</source></item>
+</channel></rss>

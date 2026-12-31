@@ -112,6 +112,13 @@ function remember(key, entry, persist) {
       .then(() => fs.promises.rename(`${file}.tmp`, file)).catch(() => {});
   }
 }
+/** Drops replies that turned out to be unusable (a block page sent as "OK", for example) so they are not served again. */
+export function forget(keys) {
+  for (const key of keys) {
+    const old = memory.get(key); if (old) { memoryBytes -= old.body.length; memory.delete(key); }
+    fs.promises.unlink(path.join(CACHE_DIR, key)).catch(() => {});
+  }
+}
 async function recall(key, persist) {
   if (memory.has(key)) return memory.get(key);
   if (!persist) return null;
@@ -183,8 +190,11 @@ export async function get(url, opts = {}) {
   const ttl = (opts.ttl ?? 120) * 1000;
   const cached = await recall(key, opts.persist);
   const age = cached ? Date.now() - Date.parse(cached.fetchedAt) : Infinity;
-  if (cached && age < ttl) return { ...cached, cached: true, stale: false };
-  if (inflight.has(key)) return inflight.get(key);
+  if (cached && age < ttl) return { ...cached, key, cached: true, stale: false };
+  if (inflight.has(key)) {
+    // Sharing a request must not mean sharing someone else's cancellation.
+    try { return await inflight.get(key); } catch (e) { if (e?.kind !== 'cancelled' || opts.signal?.aborted) throw e; return get(url, opts); }
+  }
   const job = (async () => {
     let last;
     const tries = 1 + (opts.retries ?? 1);
@@ -192,7 +202,7 @@ export async function get(url, opts = {}) {
       try {
         const entry = await attempt(url, opts);
         if (!opts.noStore) remember(key, entry, opts.persist);
-        return { ...entry, cached: false, stale: false };
+        return { ...entry, key, cached: false, stale: false };
       } catch (e) {
         last = normaliseError(e);
         const retryable = ['rate-limited', 'timeout', 'offline'].includes(last.kind) || (last.status >= 500);
@@ -201,7 +211,7 @@ export async function get(url, opts = {}) {
       }
     }
     const staleFor = (opts.staleFor ?? 21600) * 1000;
-    if (cached && age < staleFor && last.kind !== 'cancelled') return { ...cached, cached: true, stale: true, error: last.message };
+    if (cached && age < staleFor && last.kind !== 'cancelled') return { ...cached, key, cached: true, stale: true, error: last.message };
     throw last;
   })();
   inflight.set(key, job);
@@ -233,11 +243,12 @@ export async function getText(url, opts) { const r = await get(url, opts); retur
 export async function getJSON(url, opts = {}) {
   const r = await getText(url, { ...opts, headers: { accept: 'application/json', ...(opts.headers || {}) } });
   try { return { ...r, json: JSON.parse(r.text) }; } catch {
+    forget([r.key]);
     throw new SourceError(`The source sent something other than data: "${redact(r.text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140))}"`, 'bad-data');
   }
 }
 export async function getXML(url, opts) {
   const r = await getText(url, opts);
-  try { return { ...r, xml: xml.parse(r.text) }; } catch { throw new SourceError('The source sent a feed that could not be read.', 'bad-data'); }
+  try { return { ...r, xml: xml.parse(r.text) }; } catch { forget([r.key]); throw new SourceError('The source sent a feed that could not be read.', 'bad-data'); }
 }
 export function parseXML(text) { return xml.parse(text); }

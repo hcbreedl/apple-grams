@@ -1,0 +1,3 @@
+{"_origin":"constructed from the documentation at https://apidoc.reliefweb.int/; the first title and number come from public client tests","time":5,"totalCount":120,"count":2,"data":[
+{"id":"4212515","score":1,"fields":{"title":"Syria Flash Update #42","url_alias":"https://reliefweb.int/report/syrian-arab-republic/syria-flash-update-42","date":{"original":"2026-12-29T00:00:00+00:00","created":"2026-12-30T15:20:11+00:00"},"source":[{"shortname":"OCHA","name":"UN Office for the Coordination of Humanitarian Affairs"}],"country":[{"name":"Syrian Arab Republic"}],"format":[{"name":"Situation Report"}],"language":[{"code":"en"}],"headline":{"summary":"Needs remain high."}}},
+{"id":"4212516","fields":{"title":"A report without a date"}},{"id":"4212517","fields":{}}]}

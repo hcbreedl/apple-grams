@@ -1,0 +1,208 @@
+[
+ {
+  "id": {
+   "bioguide": "C000127",
+   "wikidata": "Q22250"
+  },
+  "name": {
+   "first": "Maria",
+   "last": "Cantwell",
+   "official_full": "Maria Cantwell"
+  },
+  "bio": {
+   "birthday": "1958-10-13"
+  },
+  "terms": [
+   {
+    "type": "rep",
+    "start": "1993-01-05",
+    "end": "1995-01-03",
+    "state": "WA",
+    "district": 1,
+    "party": "Democrat"
+   },
+   {
+    "type": "sen",
+    "start": "2025-01-03",
+    "end": "2031-01-03",
+    "state": "WA",
+    "class": 1,
+    "party": "Democrat",
+    "url": "https://www.cantwell.senate.gov"
+   }
+  ]
+ },
+ {
+  "id": {
+   "bioguide": "D000600",
+   "wikidata": "Q767270"
+  },
+  "name": {
+   "first": "Mario",
+   "last": "Diaz-Balart",
+   "official_full": "Mario Diaz-Balart"
+  },
+  "bio": {
+   "birthday": "1961-09-25"
+  },
+  "terms": [
+   {
+    "type": "rep",
+    "start": "2003-01-07",
+    "end": "2005-01-03",
+    "state": "FL",
+    "district": 25,
+    "party": "Republican",
+    "url": "http://www.house.gov/mariodiaz-balart"
+   },
+   {
+    "type": "rep",
+    "start": "2025-01-03",
+    "end": "2027-01-03",
+    "state": "FL",
+    "district": 26,
+    "party": "Republican",
+    "url": "https://mariodiazbalart.house.gov"
+   }
+  ]
+ },
+ {
+  "id": {
+   "bioguide": "C001098",
+   "wikidata": "Q2036942"
+  },
+  "name": {
+   "first": "Ted",
+   "last": "Cruz",
+   "official_full": "Ted Cruz"
+  },
+  "bio": {
+   "birthday": "1970-12-22"
+  },
+  "terms": [
+   {
+    "type": "sen",
+    "start": "2013-01-03",
+    "end": "2019-01-03",
+    "state": "TX",
+    "party": "Republican",
+    "class": 1,
+    "url": "https://www.cruz.senate.gov"
+   },
+   {
+    "type": "sen",
+    "start": "2025-01-03",
+    "end": "2031-01-03",
+    "state": "TX",
+    "class": 1,
+    "party": "Republican",
+    "url": "https://www.cruz.senate.gov"
+   }
+  ]
+ },
+ {
+  "id": {
+   "bioguide": "C001091",
+   "wikidata": "Q1167934"
+  },
+  "name": {
+   "first": "Joaquin",
+   "last": "Castro",
+   "official_full": "Joaquin Castro"
+  },
+  "bio": {
+   "birthday": "1974-09-16"
+  },
+  "terms": [
+   {
+    "type": "rep",
+    "start": "2013-01-03",
+    "end": "2015-01-03",
+    "state": "TX",
+    "party": "Democrat",
+    "district": 20,
+    "url": "http://castro.house.gov"
+   },
+   {
+    "type": "rep",
+    "start": "2025-01-03",
+    "end": "2027-01-03",
+    "state": "TX",
+    "district": 20,
+    "party": "Democrat",
+    "url": "https://castro.house.gov"
+   }
+  ]
+ },
+ {
+  "id": {
+   "bioguide": "S000168",
+   "wikidata": "Q6003715"
+  },
+  "name": {
+   "first": "Maria",
+   "middle": "Elvira",
+   "last": "Salazar",
+   "official_full": "Maria Elvira Salazar"
+  },
+  "bio": {
+   "birthday": "1961-11-01"
+  },
+  "terms": [
+   {
+    "type": "rep",
+    "start": "2021-01-03",
+    "end": "2023-01-03",
+    "state": "FL",
+    "district": 27,
+    "party": "Republican",
+    "url": "https://salazar.house.gov"
+   },
+   {
+    "type": "rep",
+    "start": "2025-01-03",
+    "end": "2027-01-03",
+    "state": "FL",
+    "district": 27,
+    "party": "Republican",
+    "url": "https://salazar.house.gov"
+   }
+  ]
+ },
+ {
+  "id": {
+   "bioguide": "M001226",
+   "wikidata": "Q115137457"
+  },
+  "name": {
+   "first": "Robert",
+   "middle": "Jacobsen",
+   "last": "Menendez",
+   "suffix": "Jr.",
+   "official_full": "Robert Menendez"
+  },
+  "bio": {
+   "birthday": "1985-07-12"
+  },
+  "terms": [
+   {
+    "type": "rep",
+    "start": "2023-01-03",
+    "end": "2025-01-03",
+    "state": "NJ",
+    "district": 8,
+    "party": "Democrat",
+    "url": "https://menendez.house.gov"
+   },
+   {
+    "type": "rep",
+    "start": "2025-01-03",
+    "end": "2027-01-03",
+    "state": "NJ",
+    "district": 8,
+    "party": "Democrat",
+    "url": "https://menendez.house.gov"
+   }
+  ]
+ }
+]

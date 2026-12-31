@@ -11,7 +11,12 @@ export function boardView(root) {
     desk.searches?.length ? h('div.row.quick', desk.searches.map((s) => h('button.chip', { onclick: () => go('investigate', { q: s }) }, s))) : null, h('div.grid', lead), grid);
   loadLead();
   const order = ['conflict', 'hazard', 'official', 'sanctions', 'law', 'outage', 'air', 'sea', 'cyber', 'market', 'people', 'reference'];
-  const panels = [...state.meta.panels].filter((p) => !p.needsKey.length).sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+  const usable = [...state.meta.panels].filter((p) => !p.needsKey.length).sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+  const chosen = desk.panels?.length ? desk.panels.map((id) => usable.find((p) => p.id === id)).filter(Boolean) : usable;
+  const rest = chosen.length ? usable.filter((p) => !chosen.includes(p)) : []; const panels = chosen.length ? chosen : usable;
+  const more = h('div.more');
+  if (rest.length) { root.append(more); fill(more, h('button.btn.wide', { onclick: () => { state.allPanels = desk.id; root.dispatchEvent(new CustomEvent('redraw', { bubbles: true })); } }, `Show ${rest.length} more panel${rest.length === 1 ? '' : 's'}: ${rest.slice(0, 4).map((p) => p.title).join(', ')}${rest.length > 4 ? '…' : ''}`)); }
+  if (state.allPanels === desk.id && rest.length) { panels.push(...rest); more.remove(); }
   const boxes = new Map();
   for (const p of panels) { const el = h('section.panel', h('header', h('h2', p.title)), spinner()); boxes.set(p.id, [p, el]); }
   let stream = null;
@@ -22,7 +27,7 @@ export function boardView(root) {
     stream.addEventListener('done', () => stream.close());
     stream.onerror = () => { stream.close(); for (const id of waiting) loadPanel(...boxes.get(id)); };
   }
-  const locked = state.meta.panels.filter((p) => p.needsKey.length);
+  const locked = state.meta.panels.filter((p) => p.needsKey.length && (!desk.panels?.length || desk.panels.includes(p.id) || state.allPanels === desk.id));
   const extra = locked.length ? (h('section.panel.locked', h('h2', 'Available with a free key'), h('ul.plain-list', locked.map((p) => h('li', h('b', p.title), ` ${p.about}`))), h('button.link', { onclick: () => go('settings') }, 'Add keys'))) : null;
   // Panels differ a lot in height, so they are dealt into columns instead of rows. The order stays left to right.
   let columns = 0;

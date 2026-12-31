@@ -20,7 +20,7 @@ If a Mac refuses to open `start.command`, right-click it and choose Open.
 
 | Page | Use it to |
 |---|---|
-| Board | See the leading stories, alerts and hazards for one situation (a "desk") |
+| Board | See the leading stories, alerts and hazards for one situation (a "desk"). Copy a desk in Settings to choose its panels |
 | Investigate | Check one thing across every relevant source |
 | Map | See hazards, aircraft and other layers, daily satellite pictures and night lights |
 | Verify | Check a web page, photo, video, shadow or time |
@@ -42,7 +42,7 @@ The labels come from fixed rules applied to headlines and summaries. They can gr
 
 ## Free keys
 
-Everything works without keys. Settings lists what each one adds and where to get it. Keys are stored in `data/` on your computer and never shown again.
+Most sources need no key. The rest say "needs a key" until you add one. Settings lists what each key adds and where to get it. Keys are stored in `data/` on your computer and never shown again.
 
 ## AI briefs (optional)
 

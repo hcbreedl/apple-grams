@@ -1,0 +1,4 @@
+{"_origin":"constructed from the fields read by the official client https://github.com/GlobalFishingWatch/gfwr; detail fields are LIKELY only","limit":50,"offset":0,"total":2,"entries":[
+{"start":"2026-12-10T04:00:00.000Z","end":"2026-12-12T10:00:00.000Z","id":"e1","type":"port_visit","position":{"lat":23.04,"lon":-81.55},"regions":{},"distances":{"startDistanceFromShoreKm":1},"vessel":{"id":"v-new","name":"MAR NUEVO","ssvid":"323000001","flag":"CUB","type":"other"},"port_visit":{"visitId":"p","confidence":"4","durationHrs":54,"startAnchorage":{"name":"MATANZAS","flag":"CUB"}}},
+{"start":"2026-11-01T00:00:00.000Z","end":null,"id":"e2","type":"port_visit","position":{},"vessel":{"ssvid":"323000001"}},
+{"id":"no-start"}]}

@@ -1,0 +1,4 @@
+{"_origin":"constructed from the TFR:V_TFR_LOC layer used by https://github.com/airframesio/data (scripts/faa/faa_get_tfrs)","type":"FeatureCollection","features":[
+{"type":"Feature","id":"V_TFR_LOC.1","geometry":{"type":"Polygon","coordinates":[[[-80.6,26.2],[-79.6,26.2],[-79.6,27.2],[-80.6,27.2],[-80.6,26.2]]]},"properties":{"NOTAM_KEY":"6/2793-1-FDC-F","TITLE":"West Palm Beach, FL"}},
+{"type":"Feature","id":"V_TFR_LOC.2","geometry":{"type":"MultiPolygon","coordinates":[[[[-80.2,26.6],[-79.4,26.6],[-79.4,26.8],[-80.2,26.6]]]]},"properties":{"NOTAM_KEY":"6/2793-2-FDC-F"}},
+{"type":"Feature","id":"V_TFR_LOC.3","geometry":null,"properties":{"NOTAM_KEY":"6/2789-1-FDC-F"}}]}

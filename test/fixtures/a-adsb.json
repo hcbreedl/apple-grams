@@ -1,0 +1,7 @@
+{"_origin":"first aircraft is the example in the adsb.lol OpenAPI file (https://api.adsb.lol/docs); the others are constructed from https://github.com/wiedehopf/readsb/blob/dev/README-json.md","ac":[
+{"hex":"4ca87c","flight":"BAW123  ","lat":51.4706,"lon":-0.4573,"alt_baro":35000,"gs":452.3,"track":83.4,"seen":1.2,"messages":1234,"r":"G-KELS","t":"B738","type":"adsb_icao","rssi":-20.5},
+{"hex":"ae1234","flight":"RCH201  ","lat":22.9,"lon":-82.1,"alt_baro":28000,"gs":410,"track":270.2,"seen":3,"seen_pos":12,"r":"05-5140","t":"C17","desc":"BOEING C-17 Globemaster III","dbFlags":1,"squawk":"7700","emergency":"general","type":"adsb_icao","baro_rate":-1200,"gpsOkBefore":1729999000.5},
+{"hex":"~2a1b3c","alt_baro":"ground","seen":40,"type":"tisb_other"},
+{"hex":"0b0000","flight":"CUB451  ","seen":70,"lastPosition":{"lat":23.0,"lon":-82.4,"nic":8,"rc":186,"seen_pos":4000}},
+{"hex":"bad","lat":1,"lon":1}
+],"ctime":1730000000000,"msg":"No error","now":1730000000123,"ptime":4,"total":4}
