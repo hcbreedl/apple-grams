@@ -6,7 +6,7 @@ It runs on your computer. Nothing is uploaded except the searches themselves, wh
 
 ## Start it
 
-1. Install the LTS version of [Node.js](https://nodejs.org) (20 or newer).
+1. Install the LTS version of [Node.js](https://nodejs.org) (20.11 or newer).
 2. Download this folder.
 3. Mac: double-click `start.command`. Windows: double-click `start.bat`. Or run `npm install --omit=dev`, then `npm start`.
 
