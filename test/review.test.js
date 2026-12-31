@@ -116,3 +116,9 @@ test('a saved file of the wrong shape is kept aside and the last good copy resto
   const f = path.join(dir, 'shape.json'); fs.writeFileSync(f, '{}'); fs.writeFileSync(`${f}.bak`, '[{"id":"a"}]');
   assert.deepEqual(readJSON(f, [], listOf(['id'])), [{ id: 'a' }]); assert.ok(fs.readdirSync(dir).some((n) => n.startsWith('shape.json.corrupt-')));
 });
+
+test('AI brief: the sign-in folder matches the SDK, and a partway failure reads plainly', async () => {
+  const { signInDir, explainAIError } = await import('../server/ai.js'); const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  assert.equal(signInDir({ APPDATA: '/a' }, 'win32', '/h'), path.join('/a', 'Anthropic')); assert.equal(signInDir({}, 'darwin', '/h'), path.join('/h', '.config', 'anthropic')); assert.equal(signInDir({ ANTHROPIC_CONFIG_DIR: '/c' }, 'linux', '/h'), '/c');
+  assert.match(explainAIError(new Anthropic.APIError(undefined, { type: 'error' }, 'Overloaded', new Headers())), /stopped partway/);
+});

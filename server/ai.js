@@ -9,9 +9,15 @@ import { creditOf } from './analyze.js';
 
 defineKey('ANTHROPIC_API_KEY', { label: 'Claude API (AI briefs)', signup: 'https://platform.claude.com/settings/keys', gives: 'AI briefs that summarise collected evidence with citations. Billed per use to your Claude Console account.' });
 
+/** Where `ant auth login` saves a sign-in: the same folder the SDK reads. */
+export function signInDir(env = process.env, platform = process.platform, home = os.homedir()) {
+  if (env.ANTHROPIC_CONFIG_DIR) return env.ANTHROPIC_CONFIG_DIR;
+  if (platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Anthropic');
+  return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'anthropic');
+}
 export function aiReady() {
   if (getKey('ANTHROPIC_API_KEY') || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE) return true;
-  try { return fs.existsSync(path.join(os.homedir(), '.config', 'anthropic', 'configs')) || fs.existsSync(path.join(os.homedir(), '.config', 'anthropic', 'credentials')); } catch { return false; }
+  try { return ['configs', 'credentials'].some((d) => fs.existsSync(path.join(signInDir(), d))); } catch { return false; }
 }
 
 const cites = { type: 'array', items: { type: 'string' }, description: 'Evidence IDs such as E3' };
@@ -102,6 +108,6 @@ export function explainAIError(e) {
   if (e instanceof Anthropic.RateLimitError) return 'The Claude API rate limit was reached. Try again in a minute.';
   if (e instanceof Anthropic.BadRequestError) return /credit|billing/i.test(e.message) ? 'Your Claude Console account has no credit left.' : 'The Claude API rejected this request.';
   if (e instanceof Anthropic.APIConnectionError) return 'Could not reach the Claude API.';
-  if (e instanceof Anthropic.APIError) return `The Claude API returned an error (${e.status}).`;
+  if (e instanceof Anthropic.APIError) return e.status ? `The Claude API returned an error (${e.status}).` : /overloaded/i.test(e.message) ? 'Claude is overloaded and stopped partway. Try again in a minute.' : 'The Claude API stopped partway with an error. Try again.';
   return e.message;
 }
