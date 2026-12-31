@@ -1,13 +1,13 @@
 // Case files and watches: plain JSON on this computer.
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { DATA_DIR, readJSON, writeJSON } from './config.js';
+import { DATA_DIR, readJSON, writeJSON, listOf } from './config.js';
 import { cleanText } from './util.js';
 
 const CASES = path.join(DATA_DIR, 'cases.json');
 const WATCHES = path.join(DATA_DIR, 'watches.json');
-let cases = readJSON(CASES, []);
-let watches = readJSON(WATCHES, []);
+let cases = readJSON(CASES, [], listOf(['id', 'title', 'updatedAt'], ['evidence', 'log']));
+let watches = readJSON(WATCHES, [], listOf(['id', 'query'], ['hits', 'seen']));
 const now = () => new Date().toISOString();
 const uid = () => crypto.randomUUID().slice(0, 12);
 export class NotFound extends Error {}

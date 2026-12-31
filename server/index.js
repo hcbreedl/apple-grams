@@ -133,7 +133,8 @@ export function createServer({ port }) {
       if (e instanceof store.NotFound) return send(res, 404, { error: e.message });
       if (e instanceof SourceError) return send(res, e.kind === 'bad-input' || e.kind === 'needs-key' ? 400 : 502, { error: redact(e.message), kind: e.kind });
       if (e instanceof URIError) return send(res, 400, 'Bad address');
-      console.error(redact(e.stack || e)); return send(res, e.message && !e.code ? 400 : 500, { error: redact(e.message) });
+      if (e.constructor !== Error || e.code) console.error(redact(e.stack || e)); // a plain Error is a message for the person, such as a missing title
+      return send(res, e.message && !e.code ? 400 : 500, { error: redact(e.message) });
     }
   });
 }

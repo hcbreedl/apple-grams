@@ -13,8 +13,12 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 // Damaged files found at start-up, shown in the page so a loss is never silent.
 const damaged = [];
 export const storageProblems = () => [...damaged];
-const parse = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-export function readJSON(file, fallback) {
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** True for a list of records that each carry these text fields and these lists. */
+export const listOf = (texts = [], lists = []) => (v) => Array.isArray(v) && v.every((x) => isRecord(x) && texts.every((k) => typeof x[k] === 'string') && lists.every((k) => Array.isArray(x[k])));
+export function readJSON(file, fallback, fits = Array.isArray(fallback) ? listOf() : isRecord) {
+  // Readable JSON of the wrong shape (a hand edit, a sync clash) is damage too.
+  const parse = (f) => { const v = JSON.parse(fs.readFileSync(f, 'utf8')); if (!fits(v)) throw new Error('not the expected shape'); return v; };
   try { return parse(file); } catch (e) {
     const backup = (() => { try { return parse(`${file}.bak`); } catch { return null; } })();
     if (e.code === 'ENOENT') return backup ?? structuredClone(fallback);

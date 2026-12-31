@@ -110,3 +110,9 @@ test('court filings: the note names only what was searched', async () => {
   process.env.COURTLISTENER_TOKEN = 'k-court-1'; routes = [['courtlistener.com/feed/search', '<feed xmlns="http://www.w3.org/2005/Atom"><title>x</title></feed>']];
   const r = await search('court-filings', ask('topic', 'blockade')); assert.match(r.note, /20 newest opinions that match/); assert.doesNotMatch(r.note, /newest filings/);
 });
+
+test('a saved file of the wrong shape is kept aside and the last good copy restored', async () => {
+  const { readJSON, listOf } = await import('../server/config.js');
+  const f = path.join(dir, 'shape.json'); fs.writeFileSync(f, '{}'); fs.writeFileSync(`${f}.bak`, '[{"id":"a"}]');
+  assert.deepEqual(readJSON(f, [], listOf(['id'])), [{ id: 'a' }]); assert.ok(fs.readdirSync(dir).some((n) => n.startsWith('shape.json.corrupt-')));
+});

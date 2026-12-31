@@ -1,12 +1,12 @@
 // A desk is a saved situation: what to search, where to look, whom to read. Users can add their own.
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DATA_DIR, readJSON, writeJSON } from './config.js';
+import { DATA_DIR, readJSON, writeJSON, listOf } from './config.js';
 import { cleanText } from './util.js';
 import { BUILTIN_DESKS } from './desks-builtin.js';
 
 const FILE = path.join(DATA_DIR, 'desks.json');
-let custom = readJSON(FILE, []);
+let custom = readJSON(FILE, [], listOf(['id', 'name'], ['feeds', 'countries']));
 
 export function listDesks() { return [...BUILTIN_DESKS.map((d) => ({ ...d, builtin: true })), ...custom]; }
 export function getDesk(id) { return listDesks().find((d) => d.id === id) || listDesks()[0]; }
