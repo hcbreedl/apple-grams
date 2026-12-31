@@ -98,6 +98,8 @@ export async function assertPublicURL(raw) {
 function cacheKey(url, opts) {
   return crypto.createHash('sha256').update(`${opts.method || 'GET'} ${url} ${opts.body || ''} ${JSON.stringify(opts.headers || {})}`).digest('hex');
 }
+const writes = new Map(); // disk writes still under way, by key
+const dropped = new Set(); // discarded replies whose file may not be gone yet
 function remember(key, entry, persist) {
   const old = memory.get(key);
   if (old) { memoryBytes -= old.body.length; memory.delete(key); }
@@ -108,20 +110,23 @@ function remember(key, entry, persist) {
   }
   if (persist) {
     const file = path.join(CACHE_DIR, key);
-    fs.promises.writeFile(`${file}.tmp`, JSON.stringify({ ...entry, body: entry.body.toString('base64') }), { mode: 0o600 })
-      .then(() => fs.promises.rename(`${file}.tmp`, file)).catch(() => {});
+    dropped.delete(key);
+    const job = (writes.get(key) || Promise.resolve()).then(() => fs.promises.writeFile(`${file}.tmp`, JSON.stringify({ ...entry, body: entry.body.toString('base64') }), { mode: 0o600 }))
+      .then(() => fs.promises.rename(`${file}.tmp`, file)).catch(() => {}).finally(() => { if (writes.get(key) === job) writes.delete(key); });
+    writes.set(key, job);
   }
 }
 /** Drops replies that turned out to be unusable (a block page sent as "OK", for example) so they are not served again. */
 export function forget(keys) {
   for (const key of keys) {
     const old = memory.get(key); if (old) { memoryBytes -= old.body.length; memory.delete(key); }
-    fs.promises.unlink(path.join(CACHE_DIR, key)).catch(() => {});
+    dropped.add(key); // the write may still be under way, so deleting has to wait for it
+    (writes.get(key) || Promise.resolve()).then(() => dropped.has(key) && fs.promises.unlink(path.join(CACHE_DIR, key))).catch(() => {}).finally(() => dropped.delete(key));
   }
 }
 async function recall(key, persist) {
   if (memory.has(key)) return memory.get(key);
-  if (!persist) return null;
+  if (!persist || dropped.has(key)) return null;
   try {
     const j = JSON.parse(await fs.promises.readFile(path.join(CACHE_DIR, key), 'utf8'));
     const entry = { ...j, body: Buffer.from(j.body, 'base64') };

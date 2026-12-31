@@ -79,7 +79,7 @@ export function usgsItem(connector, f, meta, place = null) {
   }, meta);
 }
 const ISF = { h: 'explosion', x: 'explosion', m: 'mine explosion', n: 'nuclear explosion', r: 'rock burst', i: 'quake caused by human activity' };
-export function parseEMSC(json) { if (json === null) return []; if (!Array.isArray(json?.features)) throw badData('EMSC'); return json.features.map((f) => f.properties).filter(Boolean); }
+export function parseEMSC(json) { if (!Array.isArray(json?.features)) throw badData('EMSC'); return json.features.map((f) => f.properties).filter(Boolean); }
 export function emscItem(connector, p, meta, place = null) {
   const odd = /^[ks][hxmnri]$/.test(p.evtype || '') ? `${p.evtype[0] === 's' ? 'Suspected ' : ''}${ISF[p.evtype[1]]}` : null;
   return makeItem(connector, {
@@ -225,13 +225,13 @@ export default [
       if (a.circle) { p.set('latitude', a.circle[0]); p.set('longitude', a.circle[1]); p.set('maxradiuskm', a.circle[2]); }
       if (a.box) { const [w, s, e, n] = a.box; p.set('minlongitude', w); p.set('maxlongitude', w > e ? e + 360 : e); p.set('minlatitude', s); p.set('maxlatitude', n); }
       const r = await jsonOrNone(ctx, `https://earthquake.usgs.gov/fdsnws/event/1/query?${p}`, { ttl: 120, timeout: 20000 });
-      const items = (r.json ? parseUSGS(r.json) : []).map((f) => usgsItem(this, f, r, place));
+      const items = (r.status === 204 ? [] : parseUSGS(r.json)).map((f) => usgsItem(this, f, r, place));
       return { items, note: join(place?.note, a.note, win.note, items.length >= 100 && 'Showing the newest 100.', hits(q, /\b(explosion|explosions|blast|detonation)\b/) && BLAST) };
     },
     async panel(desk, ctx) {
       if (!desk.bbox) { const r = await ctx.getJSON(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson`, { ttl: 60 }); return { items: worstFirst(parseUSGS(r.json).map((f) => usgsItem(this, f, r))), note: 'Magnitude 4.5 and up worldwide, last 24 hours, strongest impact first.' }; }
       const [w, s, e, n] = grow(desk.bbox, 1); const r = await jsonOrNone(ctx, `https://earthquake.usgs.gov/fdsnws/event/1/query?${new URLSearchParams({ format: 'geojson', starttime: new Date(Math.floor(Date.now() / 36e5) * 36e5 - 7 * DAY).toISOString().slice(0, 16), minmagnitude: 2.5, minlongitude: w, maxlongitude: w > e ? e + 360 : e, minlatitude: s, maxlatitude: n, orderby: 'time', limit: 100 })}`, { ttl: 120 });
-      return { items: (r.json ? parseUSGS(r.json) : []).map((f) => usgsItem(this, f, r)), note: 'Magnitude 2.5 and up in this area, last 7 days.' };
+      return { items: (r.status === 204 ? [] : parseUSGS(r.json)).map((f) => usgsItem(this, f, r)), note: 'Magnitude 2.5 and up in this area, last 7 days.' };
     },
     panelTitle: 'Earthquakes', panelTtl: 300,
     async layer(bbox, ctx) {
@@ -250,7 +250,7 @@ export default [
       if (a.circle) { p.set('latitude', a.circle[0]); p.set('longitude', a.circle[1]); p.set('maxradius', (a.circle[2] / 111.2).toFixed(2)); }
       if (a.box) { const [w, s, e, n] = a.box; p.set('minlatitude', s); p.set('maxlatitude', n); if (w <= e) { p.set('minlongitude', Math.max(-180, w)); p.set('maxlongitude', Math.min(180, e)); } }
       const r = await jsonOrNone(ctx, `https://www.seismicportal.eu/fdsnws/event/1/query?${p}`, { ttl: 120, timeout: 20000 });
-      const items = parseEMSC(r.json).filter((x) => !a.box || inBox(num(x.lat), num(x.lon), a.box)).map((x) => emscItem(this, x, r, place));
+      const items = (r.status === 204 ? [] : parseEMSC(r.json)).filter((x) => !a.box || inBox(num(x.lat), num(x.lon), a.box)).map((x) => emscItem(this, x, r, place));
       return { items, note: join(place?.note, a.note, win.note, items.length >= 100 && 'Showing the newest 100.', hits(q, /\b(explosion|explosions|blast|detonation)\b/) && BLAST) };
     },
   },

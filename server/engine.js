@@ -8,7 +8,7 @@ import { getKey, getSettings } from './config.js';
 import { get, getJSON, getText, getXML, forget, recordHealth, SourceError, redact } from './fetcher.js';
 import { getFeed } from './feeds.js';
 import { getDesk } from './desks.js';
-import { resolvePlace } from './places.js';
+import { resolvePlace, isPlaceName } from './places.js';
 import { variants } from './languages.js';
 
 export function makeCtx(signal) {
@@ -51,9 +51,12 @@ export async function run(connector, method, arg, signal) {
 export async function plan({ q, type, spanHours, deskId }) {
   const query = detect(q);
   if (type && type !== query.type) { query.type = type; query.why = 'You chose this'; if (['person', 'company', 'vessel', 'aircraft'].includes(type) && !Object.keys(query.ids).length) query.ids = { name: query.text }; }
+  if (!type && query.type === 'topic' && isPlaceName(query.text)) { query.type = 'place'; query.why = 'A place name'; }
   query.spanHours = Math.min(24 * 365 * 5, Math.max(1, Number(spanHours) || 72));
   query.desk = getDesk(deskId);
   query.place = await resolvePlace(query).catch(() => null);
+  // "Regla, Cuba" looks like a place. If no map knows it, it is searched as an ordinary question instead.
+  if (query.why === 'A place name' && !query.place) { query.type = 'topic'; query.why = 'Free text'; query.place = await resolvePlace(query).catch(() => null); }
   // The desk only adds a language when the question is about one of the desk's countries, or names none.
   const about = query.place?.country ? [query.place.country] : query.desk?.countries || [];
   query.variants = query.type === 'topic' ? variants(query.text, { countries: about }) : [{ lang: null, text: query.text }];

@@ -1,6 +1,6 @@
 // Place names, weather at a place and time, and mapped sites nearby.
 // Also holds the small "where and when is this about" helpers that hazards.js and outages.js share.
-import { getJSON, HOST_PACING, SourceError } from '../fetcher.js';
+import { getJSON, HOST_PACING, SourceError, forget } from '../fetcher.js';
 import { makeItem } from '../item.js';
 import { countryByCode, countryByName, registerGeocoder } from '../places.js';
 import { cleanText, fold, haversineKm } from '../util.js';
@@ -140,7 +140,7 @@ const KEEP = { ttl: 30 * 86400, persist: true, staleFor: 365 * 86400, timeout: 1
 async function lookup(text, signal) {
   const query = cleanText(text).slice(0, 200); if (!query) return { places: [], r: {} };
   const r = await getJSON(`${NOMINATIM}/search?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '6', addressdetails: '1', 'accept-language': 'en' })}`, { ...KEEP, signal });
-  return { places: parsePlaces(r.json), r };
+  try { return { places: parsePlaces(r.json), r }; } catch (e) { forget([r.key]); throw e; } // kept for a month, so a bad reply must not be saved
 }
 export async function geocodePlace(text, limit = 5, signal) { return (await lookup(text, signal)).places.slice(0, limit); }
 registerGeocoder((text, limit) => geocodePlace(text, limit));
@@ -153,7 +153,8 @@ export function parseWeather(json) {
   // The service uses one fixed offset for the whole reply, so this gives exact moments even if its clock rules are out of date.
   const rows = h.time.map((t, i) => ({ ms: Date.parse(`${t}:00Z`) - off * 1000, temp: num(h.temperature_2m[i]), rain: num(h.precipitation?.[i]), cloud: num(h.cloud_cover?.[i]), wind: num(h.wind_speed_10m?.[i]), from: num(h.wind_direction_10m?.[i]) }));
   if (rows.some((x) => !Number.isFinite(x.ms))) throw badData('Open-Meteo');
-  return { zone: json.timezone || 'UTC', rows };
+  let zone = json.timezone || 'UTC'; try { new Intl.DateTimeFormat('en', { timeZone: zone }); } catch { zone = 'UTC'; }
+  return { zone, rows };
 }
 const sky = (c) => (c == null ? null : c < 20 ? 'mostly clear' : c < 50 ? 'partly cloudy' : c < 85 ? 'mostly cloudy' : 'overcast');
 const hourText = (x) => [x.cloud != null && `${sky(x.cloud)} (${Math.round(x.cloud)}% cloud)`, x.temp != null && `${Math.round(x.temp)} °C`, x.rain != null && (x.rain > 0 ? `${x.rain} mm rain` : 'no rain'), x.wind != null && `wind ${Math.round(x.wind)} km/h${x.wind >= 1 && x.from != null ? ` from the ${compass(x.from)}` : ''}`].filter(Boolean).join(', ');

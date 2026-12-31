@@ -34,7 +34,11 @@ export function detect(raw) {
   if (/^[A-Z0-9]{18}\d{2}$/.test(s) && /[A-Z]/.test(s)) return set('lei', { lei: s }, 'Legal Entity Identifier format');
   if ((m = s.match(/^(\d:)?(\d{2})-(cv|cr|mj|mc|md|bk)-(\d{3,6})\S*$/i))) return set('docket', { docket: s }, 'Federal court docket format');
   if (/^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(s) && COMMON_TLD.test(s)) return set('domain', { domain: s.toLowerCase().replace(/^www\./, '') }, 'Website name');
-  if (/^(M\/?[VT]|MV|MT|USS|USCGC|USNS|HMS|SS)\s+\S+/i.test(s)) return set('vessel', { name: s.replace(/^(M\/?[VT]|MV|MT|SS)\s+/i, '') }, 'Ship name prefix');
+  if ((m = s.match(/^(M\/[VT]|MV|MT|USS|USCGC|USNS|HMS|SS|m\/?v|m\/t|uss|uscgc)\s+(\S.*)$/))) {
+    // "MV Grace fuel Cuba": the name ends where the ordinary words begin. All-lowercase input gives no such clue, so it is kept whole.
+    const words = m[2].split(/\s+/); const end = words.findIndex((w) => /^\p{Ll}/u.test(w)); const name = (end > 0 ? words.slice(0, end) : words).join(' ').replace(/[,:;.]+$/, '');
+    return set('vessel', { name: /^(M\/?[VT]|SS)$/i.test(m[1]) ? name : `${m[1].toUpperCase()} ${name}` }, end > 0 ? `Ship name prefix. Searching for the ship “${name}”` : 'Ship name prefix');
+  }
   if (/\b(inc|llc|ltd|corp|corporation|company|plc|gmbh|s\.?a\.?|s\.?r\.?l\.?|holdings|group|bank)\.?$/i.test(s) && s.split(/\s+/).length <= 7) return set('company', { name: s }, 'Ends in a company suffix');
   return q;
 }

@@ -26,3 +26,8 @@ test('a saved copy stands in when the source breaks, and says so', async () => {
   reply = (q, r) => { r.statusCode = 500; r.end(); }; const r = await get(`${base}/c`, { ttl: 0, retries: 0 }); assert.equal(r.stale, true); assert.equal(r.body.toString(), 'v1');
   forget([r.key]); await assert.rejects(get(`${base}/c`, { ttl: 0, retries: 0 }), /server problems/); assert.ok(hits > 3);
 });
+test('a bad reply that was meant for the disk does not come back from it', async () => {
+  reply = (q, r) => r.end('<html>Just a moment</html>'); const o = { retries: 0, persist: true, ttl: 9999 }; await assert.rejects(getJSON(`${base}/d`, o));
+  await new Promise((ok) => { setTimeout(ok, 80); }); reply = (q, r) => { r.statusCode = 403; r.end(); };
+  await assert.rejects(getJSON(`${base}/d`, o), /refused access/); assert.deepEqual(fs.readdirSync(path.join(process.env.DESK_DATA_DIR, 'cache')).filter((f) => !f.endsWith('.json')), []);
+});
