@@ -125,3 +125,19 @@ test('the board leads with what many outlets carry, and one busy site cannot fil
   const minor = Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, outlets: 1, independent: 1, status: 'single', origins: [{ owner: 'cibercuba.com' }], latest: at(0.1 * i) }));
   const r = lead([...minor, { id: 'big', outlets: 9, independent: 6, status: 'corroborated', origins: [], latest: at(9) }]); assert.equal(r[0].id, 'big'); assert.equal(r.length, 3);
 });
+test('a denial is quoted from the report that makes it, not from the story’s lead headline', () => {
+  const art = (title, outletName, url, summary = '') => makeItem(src, { kind: 'article', title, summary, url, outletName, time: '2026-12-31T10:00:00Z', timeKind: 'published' });
+  const s = analyze([art('CIA assessment: Cuban drones could not reach US mainland', 'Reuters', 'https://www.reuters.com/1'), art('CIA assessment of Cuban drones reach denied by White House', 'BBC', 'https://www.bbc.com/2'),
+    art('CIA assessment on Cuban drones reaching US mainland', 'AP', 'https://apnews.com/3', 'The report runs to ten pages. Havana denies having such drones. More follows.')], 'CIA Cuban drones').stories.find((x) => x.denied.length === 2);
+  assert.ok(s, 'both denials are in one story'); assert.deepEqual(s.denied.map((d) => [d.outlet, d.text]), [['BBC', 'CIA assessment of Cuban drones reach denied by White House'], [s.denied[1].outlet, 'Havana denies having such drones.']]);
+});
+test('reports that agree with a negative finding do not mark it as denied', () => {
+  const art = (title, outletName, url) => makeItem(src, { kind: 'article', title, url, outletName, time: '2026-12-31T10:00:00Z', timeKind: 'published' });
+  const one = (list) => analyze(list, 'CIA Cuban drones').stories.find((x) => x.denials.length);
+  const agree = one([art("CIA assessment reveals Cuban drones couldn't reach US mainland", 'Reuters', 'https://www.reuters.com/1'), art('CIA assessment rules out Cuban drones reaching US mainland', 'BBC', 'https://www.bbc.com/2')]);
+  assert.equal(agree.contested, false);
+  const against = one([art('CIA assessment reveals Cuban drones reach US mainland', 'Reuters', 'https://www.reuters.com/1'), art('White House denied CIA assessment Cuban drones reach US mainland', 'BBC', 'https://www.bbc.com/2')]);
+  assert.equal(against.contested, true);
+  const es = (title, outletName, url) => makeItem(src, { kind: 'article', title, url, outletName, lang: 'es', time: '2026-12-31T10:00:00Z', timeKind: 'published' });
+  const spanish = one([es('Drones cubanos no amenazaban a EE. UU., según la CIA', 'EFE', 'https://efe.com/1'), es('La CIA descarta que drones cubanos amenazaban a EE. UU.', 'El País', 'https://elpais.com/2')]); assert.equal(spanish.contested, false);
+});

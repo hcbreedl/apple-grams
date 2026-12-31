@@ -90,6 +90,8 @@ export function numbersIn(text) {
   return out.filter((o) => { const k = o.metric + o.value; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 const CORRECTED = /^\s*(?:corrected|correction|corregido|correcci[óo]n)\b|\b(?:toll|figure|number|balance|cifra)\b.{0,30}\b(?:lowered|revised|corrected|reduced|rebaja|corrige)|\bcorrects?\b.{0,40}\b(?:story|report|toll|figure|number)\b/i;
+const ORDER = ['wire', 'official', 'established', 'specialist', 'local', 'govfunded', 'statemedia', 'advocacy', 'unrated', 'reference', 'aggregator', 'social', 'nonnews', 'satire'];
+const rank = (m) => ORDER.indexOf(m.item.outlet.tier);
 const DENIAL = /\b(den(?:y|ies|ied|ying)(?!\s+(?:\w+\s+)?(?:visas?|entry|access|requests?|bail|asylum|permission|permits?|parole|petitions?|appeals?|motions?|bids?|citizenship|landing|service|aid|care)\b)|refut(?:es?|ed)|debunk(?:s|ed)?|false claims?|falsely|fake|hoax|no evidence|misleading|did not|did(?:n['’]t)|has not|have not|never (?:happened|took place)|(?<!not |n['’]t |yet to )(?:rules|ruled) out|niegan?|neg[óo]|desmienten?|desminti[óo]|descartan?|no hubo|falso|falsa|bulo|enga[ñn]os[oa])\b/i;
 // "US did not strike" and "US strikes" share almost every word and say opposite things.
 const NEGATED = /\b(?:not|never|cannot|no hubo|no ha|no hay|no fue|nunca|jam[áa]s|without|denies|denied|deny|niega|neg[óo]|desmiente|false|falso|rules out|descarta)\b|n['’]t\b/i;
@@ -265,6 +267,8 @@ function summarise(members) {
     if (distinct.length > 1) conflicts.push({ metric, low: distinct[0], high: distinct.at(-1), values: vals.sort((a, b) => String(a.time).localeCompare(String(b.time))) });
   }
   const denials = members.filter((m) => m.denial).map((m) => m.item.id); const titled = members.filter((m) => m.denies).length;
+  // The words that deny it, quoted from the report that says so: the title, or the sentence in its summary.
+  const denied = members.filter((m) => m.denial && !m.debunk).sort((a, b) => b.denies - a.denies || rank(a) - rank(b)).slice(0, 3).map((m) => ({ id: m.item.id, outlet: m.item.outlet.name, text: m.denies ? shownTitle(m.item) : (String(m.item.summary).split(/(?<=[.!?])\s+/).find((x) => DENIAL.test(x)) || shownTitle(m.item)).slice(0, 220) }));
   const hedged = members.filter((m) => m.hedge).length;
 
   // 4. Status
@@ -273,7 +277,7 @@ function summarise(members) {
   if (satire.length === members.length) { status = 'satire'; label = 'Satire'; reasons.push('Every result is from a satire site.'); }
   else if (factchecks.length) { status = 'factchecked'; label = 'Fact-checked'; reasons.push(`${plural(factchecks.length, 'fact-check')} found. Read the rating and the exact claim it covers.`); }
   else if (members.every((m) => m.opinion)) { status = 'unrated'; label = 'Opinion'; reasons.push('Opinion or editorial, not reporting.'); }
-  else if (titled === members.length) { status = 'denial'; label = 'Denial reported'; reasons.push('Every report here is of a denial. Find who made the claim being denied, and what they offered as evidence.'); }
+  else if (titled === members.length) { status = 'denial'; label = 'Denied or ruled out'; reasons.push('Every report here says something was denied, ruled out or not found. Find who made the original claim, and what they offered as evidence.'); }
   else if (denying.length && denying.length >= independent.length) { status = 'disputed'; label = 'Disputed'; reasons.push(`Reported as denied by: ${denying.map((o) => o.name).slice(0, 5).join(', ')}. A denial and a claim are not two confirmations.`); }
   // Small outlets often print agency copy without saying so, so numbers alone are not enough: two newsrooms known for their own reporting must be among them.
   else if (independent.length >= 3 && known.length >= 2) { status = 'strong'; label = 'Independently reported'; }
@@ -303,14 +307,15 @@ function summarise(members) {
   const exact = dated.filter((m) => !m.item.dateOnly);
   const earliest = (exact.length ? exact : dated).reduce((a, m) => (!a || m.t < a.t ? m : a), null);
   const latest = dated.reduce((a, m) => (!a || m.t > a.t ? m : a), null);
-  const order = ['wire', 'official', 'established', 'specialist', 'local', 'govfunded', 'statemedia', 'advocacy', 'unrated', 'reference', 'aggregator', 'social', 'nonnews', 'satire'];
-  const lead = [...members].sort((a, b) => a.denies - b.denies || a.opinion - b.opinion || b.rel - a.rel || order.indexOf(a.item.outlet.tier) - order.indexOf(b.item.outlet.tier) || (b.t ?? 0) - (a.t ?? 0))[0];
+  const lead = [...members].sort((a, b) => a.denies - b.denies || a.opinion - b.opinion || b.rel - a.rel || rank(a) - rank(b) || (b.t ?? 0) - (a.t ?? 0))[0];
   const rel = Math.max(...members.map((m) => m.rel));
   const recency = latest ? Math.exp(-(Date.now() - latest.t) / (48 * 3600e3)) : 0.2;
   return {
     id: lead.item.id, headline: shownTitle(lead.item), lang: lead.item.lang, status, label, reasons,
     origins: list, independent: independent.length, anonymous: anon, outlets: outlets.size, results: members.length, copies,
-    conflicts, figures, denials: denials.length && denials.length < members.length ? denials : [],
+    conflicts, figures, denied,
+    contested: denials.length > 0 && denials.length < members.length && !lead.neg && !(lead.item.lang === 'es' && /(^|\s)no\s/i.test(lead.item.title)), // when the headline itself says "did not", reports ruling the thing out agree with it
+    denials: denials.length && denials.length < members.length ? denials : [],
     earliest: earliest && { time: earliest.item.time, id: earliest.item.id, outlet: earliest.item.outlet.name, timeKind: earliest.item.timeKind, dateOnly: earliest.item.dateOnly },
     latest: latest && { time: latest.item.time, id: latest.item.id, dateOnly: Boolean(latest.item.dateOnly) },
     tiers: Object.fromEntries(Object.keys(TIERS).map((t) => [t, members.filter((m) => m.item.outlet.tier === t).length]).filter(([, n]) => n)),

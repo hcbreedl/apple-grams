@@ -60,22 +60,24 @@ export function investigateView(root, params) {
     const names = (m) => `${[...m.values()].slice(0, 7).join(', ')}${m.size > 7 ? ` and ${m.size - 7} more` : ''}`;
     const debunks = [...new Set(on.flatMap((x) => x.debunks || []))].map((id) => a.stories.find((y) => y.id === id)).filter(Boolean);
     const checks = [...new Map([...debunks, ...on.filter((x) => x.status === 'factchecked')].map((x) => [x.id, x])).values()];
-    const differ = on.filter((x) => x.conflicts.length); const denied = on.filter((x) => x.denials.length || ['denial', 'disputed'].includes(x.status));
+    const differ = on.filter((x) => x.conflicts.length); // A story that is itself about a denial comes before one that only includes it. Fact-checks have their own row.
+    const denied = [...on].sort((p, r) => ['denial', 'disputed'].includes(r.status) - ['denial', 'disputed'].includes(p.status)).filter((x) => x.status !== 'factchecked').flatMap((x) => (x.denied || []).slice(0, 2).map((d) => ({ ...d, story: x.id })));
     // One line per figure, pointing at the headline that says whose figure it is. Stories whose reports disagree are listed under "Figures differ".
     const byFigure = new Map(); for (const x of on) for (const g of x.figures || []) if (g.values.length === 1) { const k = `${g.metric}|${g.values[0]}`; const had = byFigure.get(k); if (had) had.reports += g.outlets.length; else byFigure.set(k, { ...g, id: x.id, headline: x.headline, reports: g.outlets.length }); }
     const given = [...byFigure.values()];
     const newest = on.map((x) => x.latest).filter(Boolean).sort((p, r) => p.time.localeCompare(r.time)).at(-1);
     const failed = [...run.sources.values()].filter((x) => x.state === 'failed');
     const row = (label, ...v) => [h('dt', label), h('dd', ...v)];
-    const list = (xs) => xs.slice(0, 4).map((x, i) => [i ? '; ' : '', h('button.link', { onclick: () => jump(x.id) }, x.headline)]);
+    const line = (...v) => h('div.line', ...v); const to = (id, text) => h('a', { href: location.hash, onclick: (e) => { e.preventDefault(); jump(id); } }, text);
+    const list = (xs) => xs.slice(0, 4).map((x) => line(to(x.id, x.headline)));
     fill(el.glance, h('h2', 'At a glance'), h('dl',
       row('Newsrooms', room.size ? [h('b', String(room.size)), ` with matching reports: ${names(room)}`] : h('b', 'None found')),
       row('Official sources', off.size ? [h('b', String(off.size)), `: ${names(off)}`] : run.done ? 'None found in this search' : 'None yet'),
       side.size > 0 && row('Interested parties', `${names(side)}`),
-      checks.length > 0 && row('Fact-checks', h('b', String(checks.length)), ': ', list(checks)),
-      differ.length > 0 && row('Figures differ', differ.slice(0, 3).map((x, i) => [i ? '; ' : '', x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', h('button.link', { onclick: () => jump(x.id) }, x.headline)])),
-      given.length > 0 && row('Figures reported', given.slice(0, 5).map((g, i) => [i ? '; ' : '', h('b', `${g.metric}: ${g.values[0].toLocaleString()}`), g.reports > 1 ? ` (${g.reports} reports)` : '', ' in ', h('button.link', { onclick: () => jump(g.id) }, g.headline)])),
-      denied.length > 0 && row('Denials', list(denied)),
+      checks.length > 0 && row('Fact-checks', list(checks)),
+      differ.length > 0 && row('Figures differ', differ.slice(0, 3).map((x) => line(x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', to(x.id, x.headline)))),
+      given.length > 0 && row('Figures reported', given.slice(0, 5).map((g) => line(h('b', `${g.metric}: ${g.values[0].toLocaleString()}`), g.reports > 1 ? ` (${g.reports} reports)` : '', ' in ', to(g.id, g.headline)))),
+      denied.length > 0 && row('Denied or ruled out', denied.slice(0, 4).map((d) => line(to(d.story, d.text), ` (${d.outlet})`))),
       newest && row('Newest report', utc(newest.time, newest.dateOnly)),
       run.done && a.absent?.length > 0 && row('Not in any report', a.absent.map((w, i) => [i ? ', ' : '', h('b', `“${w}”`)]), '. That part of the question may be wrong, or the reports may word it differently.'),
       failed.length > 0 && row('Not checked', `${failed.map((f) => f.name).slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''} failed`)),
@@ -112,7 +114,7 @@ export function investigateView(root, params) {
     const first = x.earliest && get(x.earliest.id);
     const toLink = (id) => { const t = run.analysis.stories.find((y) => y.id === id); return t && h('li', h('button.link', { onclick: () => jump(id) }, t.headline)); };
     return h('article.story', { class: isOpen ? 'open' : '', id: `story-${x.id}` },
-      h('div.story-top', badge(x.status, x.label), x.conflicts.length > 0 && h('span.badge.warning', icon('alert', 13), 'Figures differ'), x.denials.length > 0 && h('span.badge.warning', icon('alert', 13), 'Includes a denial'), x.checked && h('span.badge.info', icon('verify', 13), 'See the fact-check'),
+      h('div.story-top', badge(x.status, x.label), x.conflicts.length > 0 && h('span.badge.warning', icon('alert', 13), 'Figures differ'), x.contested && h('span.badge.warning', icon('alert', 13), 'Includes a denial'), x.checked && h('span.badge.info', icon('verify', 13), 'See the fact-check'),
         h('span.muted', x.latest ? `Latest ${utc(x.latest.time, x.latest.dateOnly)}` : 'No date given')),
       h('h3', h('button.plain', { onclick: toggle, 'aria-expanded': isOpen, dataset: { key: `head-${x.id}` } }, x.headline)),
       h('p.muted.story-line', `${x.results} result${x.results === 1 ? '' : 's'} from ${x.outlets} outlet${x.outlets === 1 ? '' : 's'}; ${x.independent} separate newsroom origin${x.independent === 1 ? '' : 's'}`, first && [' · Earliest found: ', first.url ? extLink(first.url, x.earliest.outlet) : x.earliest.outlet, `, ${utc(x.earliest.time, x.earliest.dateOnly)}`]),
