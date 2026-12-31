@@ -1,6 +1,7 @@
 import { h, icon, api, fill, spinner, badge, extLink, utc, empty } from '../ui.js';
 import { state } from '../state.js';
 import { itemRow } from '../items.js';
+import { signalCharts } from '../chart.js';
 import { go } from '../router.js';
 
 export function boardView(root) {
@@ -59,7 +60,7 @@ export function boardView(root) {
   function paintPanel(p, el, r) {
     const all = el.dataset.all === '1'; const list = all ? r.items : r.items.slice(0, 5); const newest = r.items.map((i) => i.retrievedAt).sort().at(-1);
     fill(el, h('header', h('h2', { title: [p.about, p.caveat].filter(Boolean).join(' ') }, p.title), h('button.icon-btn', { 'aria-label': `Refresh ${p.title}`, onclick: () => loadPanel(p, el) }, icon('refresh'))),
-      r.state === 'failed' ? h('p.caution', icon('alert', 13), `${r.error} Status unknown.`) : null, r.note && h('p.muted.small', r.note),
+      r.state === 'failed' ? h('p.caution', icon('alert', 13), `${r.error} Status unknown.`) : null, r.note && h('p.muted.small', r.note), r.extra?.chart && signalCharts(r.extra.chart, { only: 1 }),
       list.map((i) => itemRow(i, { compact: true, showSource: false })), r.state === 'empty' && !r.note && h('p.muted', 'Nothing current.'),
       r.items.length > 5 && h('button.link', { onclick: () => { el.dataset.all = all ? '' : '1'; paintPanel(p, el, r); } }, all ? 'Show fewer' : `Show all ${r.items.length}`),
       h('footer', p.homepage ? extLink(p.homepage, p.title === r.name ? 'Source' : r.name || 'Source') : r.name, `, checked ${utc(newest || new Date().toISOString())}`, r.state === 'stale' ? h('b.stale', ' (saved copy; source is not answering)') : ''));

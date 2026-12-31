@@ -38,6 +38,8 @@ Every fetch result has `fetchedAt` and `stale`; pass that result as the third ar
 
 `makeItem` fields: `kind` (article, social, official, factcheck, event, alert, record, match, aircraft, vessel, infra, metric, reference), `title`, `summary`, `url`, `key` (stable id if no url), `time`, `timeKind` (published, indexed, observed, updated, issued, occurred, filed, listed, posted, effective, captured), `dateOnly`, `outletName`, `outletUrl`, `author`, `lang`, `lat`, `lon`, `approx` (text, if the location is only approximate), `severity` (info, notice, warning, critical), `score` (0–1, for name matches), `facts` ([label, value] pairs), `caution` (per-item accuracy warning), `links` ([{label,url}]), `series` (a stable name for a chain where a newer entry replaces older ones, such as `embassy-alert:CU` or `usgs:us7000abcd`; older entries are then marked superseded).
 
+`search` and `panel` may also return `extra: { chart: { title, from, to, series: [{ id, name, unit, usual, points: [[ISO time, number or null]] }] } }`. The page draws one small line chart per series. `null` is a missing reading and stays a gap.
+
 ## Rules
 1. Never invent or infer a value. Missing in the source → omit it. Use the correct `timeKind`; an index time is not a publication time.
 2. Never swallow an error into an empty list. Let `SourceError` propagate, or throw `new SourceError(plain message, kind)`. "No results" and "source failed" must stay distinguishable. If only part failed, return items plus a `note` that says so.

@@ -3,7 +3,7 @@ import { CUBA_FEEDS } from './feedlist.js';
 
 export const BUILTIN_DESKS = [
   {
-    id: 'cuba-us', panels: ['us-embassy', 'netblocks', 'ofac-actions', 'travel-advice', 'ioda', 'telegram', 'military-air', 'openwaters', 'white-house', 'war-dept', 'radar', 'federal-register', 'congress', 'nhc', 'usgs', 'firms', 'faa-tfr', 'wikipedia-events'], name: 'Cuba and the US', query: 'Cuba United States', about: 'The US strike on Havana, sanctions, fuel, power, diplomacy and migration, read from every side.',
+    id: 'cuba-us', panels: ['us-embassy', 'netblocks', 'ofac-actions', 'travel-advice', 'ioda', 'telegram', 'military-air', 'openwaters', 'nga-warnings', 'white-house', 'war-dept', 'radar', 'federal-register', 'congress', 'nhc', 'usgs', 'firms', 'faa-tfr', 'wikipedia-events'], name: 'Cuba and the US', query: 'Cuba United States', about: 'The US strike on Havana, sanctions, fuel, power, diplomacy and migration, read from every side.',
     bbox: [-85.5, 18.8, -73.5, 25.8], countries: ['CU'], match: ['cuba', 'cuban', 'havana', 'habana', 'guantanamo', 'diaz-canel', 'gaesa'], point: { lat: 23.1452, lon: -82.3385, zone: 'America/Havana' },
     clocks: [['America/Havana', 'Havana'], ['America/New_York', 'Washington']], feeds: CUBA_FEEDS,
     searches: ['Havana shipyard strike casualties', 'US embassy Havana security alert', 'Cuba power grid blackout', 'Cuba sanctions GAESA', 'Cuba fuel tanker seized', 'Cuba war powers vote', 'fake video Cuba strike', 'Cuba deportation flights'],

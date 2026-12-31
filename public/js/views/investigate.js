@@ -1,7 +1,7 @@
 import { h, icon, api, fill, badge, toast, spinner, empty, utc, timeEl, extLink } from '../ui.js';
 import { state, notify } from '../state.js';
 import { itemRow, saveItem } from '../items.js';
-import { coverageChart } from '../chart.js';
+import { coverageChart, signalCharts } from '../chart.js';
 import { linksFor, CHECKS } from '../tools.js';
 import { briefView } from './brief.js';
 import { go } from '../router.js';
@@ -130,7 +130,7 @@ export function investigateView(root, params) {
         if (!items.length && x.items.length) return null;
         const all = openGroups.has(x.id);
         return h('div.src-block', h('div.src-head', h('h3', x.name), x.state === 'failed' ? h('span.badge.critical', icon('alert', 13), 'Failed') : h('span.muted', items.length ? `${items.length} result${items.length === 1 ? '' : 's'}${x.total > items.length ? ` of ${x.total.toLocaleString()}` : ''}` : 'Nothing found')),
-          x.state === 'failed' && h('p.caution', icon('alert', 13), `${x.error} This is not a “no results” answer.`), x.note && h('p.muted', x.note),
+          x.state === 'failed' && h('p.caution', icon('alert', 13), `${x.error} This is not a “no results” answer.`), x.note && h('p.muted', x.note), x.extra?.chart && signalCharts(x.extra.chart),
           (all ? items : items.slice(0, 5)).map((i) => itemRow(i, { showSource: false })), items.length > 5 && h('button.link', { onclick: () => { if (all) openGroups.delete(x.id); else openGroups.add(x.id); paintRecords(); } }, all ? 'Show fewer' : `Show all ${items.length}`));
       })));
     }

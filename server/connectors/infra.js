@@ -12,7 +12,8 @@ HOST_PACING['stat.ripe.net'] = 200;
 
 const DAY = 864e5;
 const join = (...parts) => parts.filter(Boolean).join(' ');
-const listed = (a, n) => (a?.length ? `${a.slice(0, n).join(', ')}${a.length > n ? ` and ${(a.length - n).toLocaleString('en-US')} more` : ''}` : null);
+/** A list in words, cut to what one fact line can hold, always saying how many were left out. */
+const listed = (a, n) => { if (!a?.length) return null; let out = String(a[0]), k = 1; while (k < a.length && k < n && out.length + String(a[k]).length < 360) { out += `, ${a[k]}`; k += 1; } return a.length > k ? `${out} and ${(a.length - k).toLocaleString('en-US')} more` : out; };
 const countryName = (cc) => (cc ? countryByCode(String(cc).toUpperCase())?.name || cc : null);
 
 // ---------- RDAP, the replacement for WHOIS ----------
