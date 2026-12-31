@@ -56,5 +56,5 @@ export const CUBA_FEEDS = [
   // Regional desks of international newsrooms
   { name: 'The Guardian Caribbean', url: 'https://www.theguardian.com/world/caribbean/rss', confidence: 'A' },
   { name: 'BBC Latin America', url: 'https://feeds.bbci.co.uk/news/world/latin_america/rss.xml', confidence: 'A' },
-  { name: 'BBC Mundo', url: 'https://www.bbc.com/mundo/index.xml', confidence: 'A' },
+  { name: 'BBC Mundo', url: 'https://feeds.bbci.co.uk/mundo/rss.xml', confidence: 'A' },
 ];

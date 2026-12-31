@@ -44,7 +44,7 @@ export function boardView(root) {
     const paint = (d) => {
       const stories = d.stories.slice(0, 8);
       fill(lead, h('header', h('h2', 'Leading stories'), h('button.icon-btn', { 'aria-label': 'Refresh stories', onclick: loadLead }, icon('refresh'))),
-        d.failed.length > 0 && h('p.caution', icon('alert', 13), `${d.failed.length} of ${d.feeds} feeds did not answer: ${d.failed.slice(0, 5).join(', ')}.`),
+        d.failed.length > 0 && h('p.caution', icon('alert', 13), `${d.failed.length} of ${d.feeds} feeds did not answer: ${d.failed.slice(0, 5).join(', ')}${d.failed.length > 5 ? ` and ${d.failed.length - 5} more` : ''}.`),
         stories.length ? h('ol.leads', stories.map((s) => h('li', badge(s.status, s.label), h('button.plain', { onclick: () => go('investigate', { q: s.searchText, span: '72' }) }, s.headline), h('small', `${s.results} report${s.results === 1 ? '' : 's'}, ${s.independent} separate newsroom${s.independent === 1 ? '' : 's'}`, s.latest ? `, latest ${utc(s.latest.time, s.latest.dateOnly)}` : '', s.url && [' · ', extLink(s.url, s.outlet)])))) : empty('No stories loaded', d.failed.length ? 'The news feeds did not answer. This is a connection problem, not a quiet news day.' : 'The feeds had nothing recent.'),
         h('footer', `Checked ${utc(d.at)}. Select a story to investigate it.`));
     };
