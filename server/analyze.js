@@ -19,7 +19,7 @@ const GLOSS = Object.entries({
   eeuu: 'usa', american: 'usa', americans: 'usa', estadounidense: 'usa', habana: 'havana', cubano: 'cuba', cubana: 'cuba', cubanos: 'cuba', cuban: 'cuba', cubans: 'cuba', venezolano: 'venezuela', venezuelan: 'venezuela', mexicano: 'mexico', mexican: 'mexico', ruso: 'russia', rusia: 'russia', russian: 'russia',
   bombardean: 'strike', bombardearon: 'strike', bombardea: 'strike', bombed: 'strike', bombing: 'strike', bombs: 'strike', bombings: 'strike', airstrike: 'strike', airstrikes: 'strike', ataca: 'strike', atacan: 'strike', ataco: 'strike', atacar: 'strike', atacaron: 'strike', golpea: 'strike', hit: 'strike',
   militares: 'military', militar: 'military', instalacion: 'facility', instalaciones: 'facility', facilities: 'facility', destruye: 'destroy', destruyo: 'destroy', destruido: 'destroy', destroys: 'destroy', destroyed: 'destroy', destroying: 'destroy', anuncia: 'announce', anuncio: 'announce', announces: 'announce', announced: 'announce', confirma: 'confirm', confirmo: 'confirm', confirms: 'confirm', confirmed: 'confirm', seguridad: 'security', ciudadanos: 'citizen', citizens: 'citizen', alcanzar: 'reach', alcanzarian: 'reach', llegar: 'reach', concluye: 'conclude', concluyo: 'conclude', concludes: 'conclude', concluded: 'conclude', continental: 'mainland', abandonar: 'leave', salir: 'leave', leaving: 'leave', fabricados: 'made', camara: 'house', embajadas: 'embassy', refineria: 'refinery', escuela: 'school', iglesia: 'church', mezquita: 'mosque', puente: 'bridge', universidad: 'university', carcel: 'prison', mercado: 'market', estadio: 'stadium', mina: 'mine', teatro: 'theatre', theater: 'theatre', puerto: 'port',
-  conversaciones: 'talks', negociaciones: 'talks', negotiations: 'talks', talks: 'talks', dialogo: 'talks', embajada: 'embassy', acuerdo: 'agreement', deal: 'agreement', presidente: 'president', ministro: 'minister', canciller: 'minister', juez: 'judge', tribunal: 'court', acusacion: 'indictment', indicted: 'indictment', acusado: 'indictment', internet: 'internet', nacional: 'national', total: 'national', nationwide: 'national', countrywide: 'national',
+  conversaciones: 'talks', negociaciones: 'talks', negotiations: 'talks', talks: 'talks', dialogo: 'talks', embajada: 'embassy', acuerdo: 'agreement', deal: 'agreement', presidente: 'president', ministro: 'minister', canciller: 'minister', juez: 'judge', tribunal: 'court', acusacion: 'indictment', indicted: 'indictment', acusado: 'indictment', imputado: 'indictment', imputados: 'indictment', arrestado: 'arrested', arrestan: 'arrested', internet: 'internet', nacional: 'national', total: 'national', nationwide: 'national', countrywide: 'national',
 }).reduce((m, [k, v]) => m.set(k, v), new Map());
 for (const [es, en] of SPANISH_WORDS) if (!GLOSS.has(es)) GLOSS.set(es, GLOSS.get(en) || en);
 
@@ -30,6 +30,8 @@ function stem(w) {
   const s = w.length < 5 ? w : w.replace(/(ing|ed|es|s)$/, (m) => (w.length - m.length >= 4 ? '' : m));
   return trimE(GLOSS.get(s) || s);
 }
+// Every translation must end in the form the English word itself is reduced to, or "heridos" never meets "injured".
+for (const [k, v] of [...GLOSS]) GLOSS.set(k, stem(v));
 /** The words used for matching only. What the reader sees is always the full title. */
 export function headline(title, outlet) {
   return title.replace(/^(?:(?:update|corrected|refile|breaking|watch|live|exclusive|just in|urgente|última hora|ultima hora|video|en vivo|analysis|opinion)(?:\s*\d+)?\s*[-:|–]\s*)+/i, '')
