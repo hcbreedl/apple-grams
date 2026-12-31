@@ -1,0 +1,2 @@
+export function go(view, params) { const p = new URLSearchParams(params || {}); for (const [k, v] of [...p]) if (!v) p.delete(k); const s = p.toString(); const next = `#/${view}${s ? `?${s}` : ''}`; if (location.hash === next) window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = next; }
+export function current() { const [v, q] = location.hash.replace(/^#\/?/, '').split('?'); return { view: v || 'board', params: new URLSearchParams(q || '') }; }
