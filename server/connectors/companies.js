@@ -1,7 +1,7 @@
 // Companies: filings, legal identity, federal money, foreign agents, lobbying and campaign finance.
 import zlib from 'node:zlib';
 import { defineKey } from '../config.js';
-import { HOST_PACING, SourceError, USER_AGENT, parseXML } from '../fetcher.js';
+import { HOST_PACING, SourceError, USER_AGENT, parseXML, complete } from '../fetcher.js';
 import { makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
 import { cleanText, fold } from '../util.js';
@@ -27,7 +27,7 @@ const DIFFERENT = 'The name here is not the same as your search. Check that it i
 async function several(jobs) {
   const done = await Promise.allSettled(jobs.map(([, p]) => p));
   if (done.every((d) => d.status === 'rejected')) throw done[0].reason;
-  return { ok: done.map((d) => (d.status === 'fulfilled' ? d.value : null)), missing: done.map((d, i) => (d.status === 'rejected' ? `${jobs[i][0]} could not be loaded: ${d.reason?.message || 'unknown problem.'}` : '')).filter(Boolean) };
+  return { cause: done.find((d) => d.status === 'rejected')?.reason, ok: done.map((d) => (d.status === 'fulfilled' ? d.value : null)), missing: done.map((d, i) => (d.status === 'rejected' ? `${jobs[i][0]} could not be loaded: ${d.reason?.message || 'unknown problem.'}` : '')).filter(Boolean) };
 }
 
 // ---------- SEC EDGAR ----------
@@ -85,10 +85,12 @@ const edgar = {
       const found = findTickers(r.json, name).slice(0, 2); const got = await Promise.all(found.map((f) => ctx.getJSON(`https://data.sec.gov/submissions/CIK${String(f.cik).padStart(10, '0')}.json`, o).then((s) => ({ f, ...parseSubmissions(s.json, edgar, s) }))));
       return got.map((g) => { if (g.f.score < 0.9) g.profile.caution = DIFFERENT; return g; });
     });
-    const { ok, missing } = await several([['Text search', text], ...(own ? [['The company’s own filings', own]] : [])]); const [ft, mine] = ok;
+    const { ok, missing, cause } = await several([['Text search', text], ...(own ? [['The company’s own filings', own]] : [])]); const [ft, mine] = ok;
     const items = new Map(); const put = (list) => { for (const i of list) if (!items.has(i.id)) items.set(i.id, i); };
     for (const g of mine || []) put([g.profile, ...g.filings]); if (ft) put(ft.items);
-    return { items: [...items.values()].slice(0, 60), total: ft?.total ?? null, note: [mine && !mine.length ? 'No listed company has a close name. Showing filings that mention it.' : '', ft ? `Text search covers filings since ${fmtDate(from)}. ${ft.total > ft.items.length ? `Showing ${ft.items.length} of ${ft.capped ? 'at least ' : ''}${nf(ft.total)}.` : ''}` : '', ...missing].filter(Boolean).join(' ') };
+    const shown = [...items.values()].slice(0, 60); const inText = new Set((ft?.items || []).map((i) => i.id)); const matched = shown.filter((i) => inText.has(i.id)).length;
+    complete(shown, missing, cause);
+    return { items: shown, total: ft?.total ?? null, note: [mine && !mine.length ? 'No listed company has a close name. Showing filings that mention it.' : '', ft ? `Text search covers filings since ${fmtDate(from)}. ${ft.total > matched ? `Showing ${matched} of ${ft.capped ? 'at least ' : ''}${nf(ft.total)} matches.` : ''}` : '', ...missing].filter(Boolean).join(' ') };
   },
 };
 
@@ -110,12 +112,12 @@ const gleif = {
   homepage: 'https://search.gleif.org', hosts: ['api.gleif.org'], accepts: ['company', 'lei'],
   async search(q, ctx) {
     if (q.ids?.lei) {
-      const id = q.ids.lei; let r; try { r = await ctx.getJSON(`${GLEIF}/${id}`, { ttl: 86400 }); } catch (e) { if (e.kind === 'not-found') return { items: [], note: 'No entity has this LEI. Check that it was typed correctly.' }; throw e; }
+      const id = q.ids.lei; let r; try { r = await ctx.getJSON(`${GLEIF}/${id}`, { ttl: 86400 }); } catch (e) { if (e.status === 404 && /^\s*\{/.test(e.detail || '')) return { items: [], note: 'No entity has this LEI. Check that it was typed correctly.' }; throw e; }
       if (!r.json?.data) throw new SourceError('GLEIF replied in an unexpected format.', 'bad-data');
       const up = await Promise.allSettled([['Direct parent', 'direct-parent'], ['Ultimate parent', 'ultimate-parent']].map(async ([label, path]) => { try { const p = await ctx.getJSON(`${GLEIF}/${id}/${path}`, { ttl: 86400 }); const n = p.json?.data?.attributes?.entity?.legalName?.name; return [label, n ? `${n} (${p.json.data.id})` : 'None reported']; } catch (e) { if (e.kind === 'not-found') return [label, 'None reported']; throw e; } }));
       return { items: [parseLEI(r.json.data, gleif, r, { extra: up.filter((u) => u.value).map((u) => u.value) })], note: up.some((u) => u.reason) ? 'Parent company details could not be loaded.' : null };
     }
-    const r = await ctx.getJSON(`${GLEIF}?${new URLSearchParams({ 'filter[entity.legalName]': nameOf(q), 'page[size]': '25' })}`, { ttl: 21600 });
+    const r = await ctx.getJSON(`${GLEIF}?${new URLSearchParams({ 'filter[entity.legalName]': nameOf(q).replace(/[,!]+/g, ' ').replace(/\s+/g, ' ').trim(), 'page[size]': '25' })}`, { ttl: 21600 });
     const items = need(r.json, 'data', 'GLEIF').map((d) => parseLEI(d, gleif, r, { match: nameOf(q) })).sort((a, b) => b.score - a.score); const total = r.json.meta?.pagination?.total ?? null;
     return { items, total, note: total > items.length ? `Showing ${items.length} of ${nf(total)}. Add more of the legal name to narrow it.` : null };
   },
@@ -136,8 +138,9 @@ const usaspending = {
   homepage: 'https://www.usaspending.gov', hosts: ['api.usaspending.gov'], accepts: ['company'],
   async search(q, ctx) {
     const name = nameOf(q); const ask = (codes) => ctx.getJSON('https://api.usaspending.gov/api/v2/search/spending_by_award/', { method: 'POST', headers: { 'content-type': 'application/json' }, ttl: 21600, timeout: 28000, body: JSON.stringify({ filters: { recipient_search_text: [name], award_type_codes: codes, time_period: [{ start_date: iso(5 * 365), end_date: iso() }] }, fields: AWARD_FIELDS, sort: 'Award Amount', order: 'desc', limit: 20, page: 1 }) });
-    const { ok, missing } = await several([['Contracts', ask(['A', 'B', 'C', 'D'])], ['Grants', ask(['02', '03', '04', '05'])]]); const [k, g] = ok;
+    const { ok, missing, cause } = await several([['Contracts', ask(['A', 'B', 'C', 'D'])], ['Grants', ask(['02', '03', '04', '05'])]]); const [k, g] = ok;
     const items = [...(k ? parseAwards(k.json, 'contract', name, usaspending, k) : []), ...(g ? parseAwards(g.json, 'grant', name, usaspending, g) : [])];
+    complete(items, missing, cause);
     return { items, note: [`Largest awards active in the last 5 years${[k, g].some((r) => r?.json.page_metadata?.hasNext) ? '. There are more on the website' : ''}.`, ...missing].join(' ') };
   },
 };
@@ -247,8 +250,9 @@ const lda = {
   async search(q, ctx) {
     const since = iso(400); const ask = (p) => ctx.getJSON(`https://lda.gov/api/v1/filings/?${new URLSearchParams({ ...p, filing_dt_posted_after: since, ordering: '-dt_posted', page_size: '25' })}`, { ttl: 21600, timeout: 25000 });
     const name = nameOf(q); const company = q.type === 'company';
-    const { ok, missing } = await several(company ? [['Reports by clients', ask({ client_name: name })], ['Reports by lobbying firms', ask({ registrant_name: name })]] : [['Reports on the subject', ask({ filing_specific_lobbying_issues: q.type === 'place' ? quoted(q.place?.name || q.text) : keywords(q.text).split(' ').map((w) => `"${w}"`).join(' AND ') })]]);
+    const { ok, missing, cause } = await several(company ? [['Reports by clients', ask({ client_name: name })], ['Reports by lobbying firms', ask({ registrant_name: name })]] : [['Reports on the subject', ask({ filing_specific_lobbying_issues: q.type === 'place' ? quoted(q.place?.name || q.text) : keywords(q.text).split(' ').map((w) => `"${w}"`).join(' AND ') })]]);
     const items = new Map(); for (const r of ok) if (r) for (const i of parseLobbying(r.json, lda, r, company ? name : null)) items.set(i.id, i); const counts = ok.filter(Boolean).map((r) => Number(r.json.count) || 0); const total = Math.max(0, ...counts);
+    complete([...items.values()], missing, cause);
     return { items: [...items.values()].sort(byTime), total, note: [`Covers reports posted since ${fmtDate(since)}.`, total > 25 ? `Showing up to 25 of ${nf(total)} for each search.` : '', ...missing].filter(Boolean).join(' ') };
   },
 };
@@ -274,6 +278,7 @@ const fec = {
   caveat: 'Federal elections only. Private donors are not searched here.', homepage: 'https://www.fec.gov/data/', hosts: ['api.open.fec.gov'], accepts: ['person', 'company'],
   async search(q, ctx) {
     const person = q.type === 'person'; const name = nameOf(q);
+    if (name.trim().length < 3) throw new SourceError('The election commission searches names of three characters or more.', 'bad-input');
     const r = await ctx.getJSON(`https://api.open.fec.gov/v1/${person ? 'candidates/search' : 'committees'}/?${new URLSearchParams({ q: name, per_page: '20' })}`, { headers: { 'x-api-key': ctx.getKey('DATA_GOV_KEY') }, ttl: 21600, timeout: 25000 });
     const items = (person ? parseCandidates : parseCommittees)(r.json, name, fec, r).sort((a, b) => b.score - a.score); const total = r.json.pagination?.count ?? null;
     return { items, total, note: total > items.length ? `Showing ${items.length} of ${nf(total)}.` : null };

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from '../config.js';
 import { imoValid } from '../entity.js';
-import { HOST_PACING, SourceError, parseXML } from '../fetcher.js';
+import { HOST_PACING, SourceError, parseXML, complete } from '../fetcher.js';
 import { deskFirst, makeItem } from '../item.js';
 import { countriesIn, countryByCode } from '../places.js';
 import { cleanText, fold, toISO } from '../util.js';
@@ -305,6 +305,8 @@ export async function searchLists(connector, defs, q, ctx, { onZero = '' } = {})
     if (list.stale) note.push(`${def.label.replace(/^the /, 'The ')} could not be refreshed, so a copy saved ${fmtDate(list.fetchedAt)} was used.${list.error ? ` ${list.error}` : ''}`);
     note.push(...(list.notes || []));
   }
+  const broken = settled.find((s) => s.reason);
+  if (broken) complete(found, note.filter(Boolean), broken.reason); // a list that did not load leaves "no match" unproven
   return { items: found.slice(0, LIMIT).map(({ hit, list }) => hitItem(connector, hit, list)), note: note.join(' '), total: found.length, stale: good.some((g) => g.list.stale) };
 }
 
@@ -460,7 +462,7 @@ export function parseUN(doc) {
       id: t(n.REFERENCE_NUMBER) || t(n.DATAID), list: 'UN Security Council list', type, url: 'https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list',
       name: [n.FIRST_NAME, n.SECOND_NAME, n.THIRD_NAME, n.FOURTH_NAME].map(t).filter(Boolean).join(' '),
       aliases: [...arr(n[`${p}_ALIAS`]).flatMap((a) => t(a.ALIAS_NAME).split('; ').filter(Boolean).map((x) => ({ n: x, weak: /low/i.test(t(a.QUALITY)) }))), ...(t(n.NAME_ORIGINAL_SCRIPT) ? [{ n: t(n.NAME_ORIGINAL_SCRIPT) }] : [])],
-      programs: [t(n.UN_LIST_TYPE)].filter(Boolean), ids: [...docs, ...imo], dob: uniq(arr(n.INDIVIDUAL_DATE_OF_BIRTH).map((d) => t(d.DATE) || t(d.YEAR))), nationality: values(n.NATIONALITY), position: values(n.DESIGNATION).join('; ').slice(0, 300),
+      programs: [t(n.UN_LIST_TYPE)].filter(Boolean), ids: [...docs, ...imo], dob: uniq(arr(n.INDIVIDUAL_DATE_OF_BIRTH).map((d) => { const v = t(d.DATE) || t(d.YEAR) || [t(d.FROM_YEAR), t(d.TO_YEAR)].filter(Boolean).join(' to '); return v && /APPROX/i.test(t(d.TYPE_OF_DATE)) ? `about ${v}` : v; })), nationality: values(n.NATIONALITY), position: values(n.DESIGNATION).join('; ').slice(0, 300),
       address: type === 'person' ? [] : uniq(arr(n.ENTITY_ADDRESS).map((a) => [t(a.STREET), t(a.CITY), t(a.COUNTRY)].filter(Boolean).join(', '))), country: uniq(arr(n[`${p}_ADDRESS`]).map((a) => t(a.COUNTRY))).join(', '),
       listed: (t(n.LISTED_ON).match(/^\d{4}-\d{2}-\d{2}/) || [null])[0], facts: [['UN reference', t(n.REFERENCE_NUMBER)], ['Last changed', fmtDate(values(n.LAST_DAY_UPDATED).sort().at(-1) || '')]],
     };

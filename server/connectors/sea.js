@@ -1,7 +1,7 @@
 // Ships and warnings at sea.
 import { defineKey } from '../config.js';
 import { makeItem } from '../item.js';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { cleanText, fold, inBbox, toISO } from '../util.js';
 import { COUNTRIES, countryByCode } from '../places.js';
 import { ageText } from './air.js';
@@ -129,10 +129,11 @@ export function parseGfwEvents(json, what) {
   return json.entries.filter((e) => e?.start).map((e) => {
     const lasted = hoursText((Date.parse(e.end) - Date.parse(e.start)) / 3600e3); const port = e.port_visit?.intermediateAnchorage || e.port_visit?.startAnchorage || {}; const other = e.encounter?.vessel || {}; const name = e.vessel?.name || (e.vessel?.ssvid ? `MMSI ${e.vessel.ssvid}` : 'Ship');
     const portName = [port.name, flagName3(port.flag)].filter(Boolean).join(', ');
-    const title = { gaps: `${name} stopped sending its position`, port_visit: `${name} called at ${portName || 'a port'}`, encounter: `${name} met ${other.name || (other.ssvid ? `MMSI ${other.ssvid}` : 'another ship')} at sea`, loitering: `${name} loitered at sea` }[what];
+    const sure = what === 'port_visit' ? String(e.port_visit?.confidence || '') : ''; // 4 is surest; 2 means no arrival or departure was seen
+    const title = { gaps: `${name} stopped sending its position`, port_visit: `${name} ${sure === '2' ? 'may have called' : 'called'} at ${portName || 'a port'}`, encounter: `${name} met ${other.name || (other.ssvid ? `MMSI ${other.ssvid}` : 'another ship')} at sea`, loitering: `${name} loitered at sea` }[what];
     return {
       kind: 'event', title, key: e.id, url: 'https://globalfishingwatch.org/map/', time: e.start, timeKind: 'occurred', lat: e.position?.lat, lon: e.position?.lon, severity: what === 'port_visit' ? 'info' : 'notice',
-      facts: [['Event', EVENTS[what][0]], ['Started', toISO(e.start)?.slice(0, 16).replace('T', ' ').concat(' UTC')], ['Ended', toISO(e.end)?.slice(0, 16).replace('T', ' ').concat(' UTC')], ['Lasted', lasted], ['Port', portName], ['Other ship', [other.name, other.ssvid && `MMSI ${other.ssvid}`, flagName3(other.flag)].filter(Boolean).join(', ')], ['Flag', flagName3(e.vessel?.flag)], ['MMSI', e.vessel?.ssvid], ['Distance from shore', Number.isFinite(e.distances?.startDistanceFromShoreKm) ? `${Math.round(e.distances.startDistanceFromShoreKm)} km` : null]],
+      facts: [['Event', EVENTS[what][0]], ['Started', toISO(e.start)?.slice(0, 16).replace('T', ' ').concat(' UTC')], ['Ended', toISO(e.end)?.slice(0, 16).replace('T', ' ').concat(' UTC')], ['Lasted', lasted], ['Port', portName], ['Confidence', { 4: 'High', 3: 'Medium', 2: 'Low: no arrival or departure was seen' }[sure]], ['Other ship', [other.name, other.ssvid && `MMSI ${other.ssvid}`, flagName3(other.flag)].filter(Boolean).join(', ')], ['Flag', flagName3(e.vessel?.flag)], ['MMSI', e.vessel?.ssvid], ['Distance from shore', Number.isFinite(e.distances?.startDistanceFromShoreKm) ? `${Math.round(e.distances.startDistanceFromShoreKm)} km` : null]],
       caution: { gaps: 'A computer model judged this gap to be deliberate. Bad reception can look the same.', encounter: 'Found by computer from two tracks close together. It does not show that anything was transferred.', loitering: 'Found by computer from slow movement. There can be ordinary reasons.', port_visit: 'Worked out from the ship’s track near a known anchorage.' }[what],
     };
   });
@@ -160,7 +161,7 @@ const gfw = {
     if (one.length) {
       try { const { ok, failed } = await gfwEvents(one, days, ctx); const found = ok.flatMap((o) => o.value.rows.map((f) => makeItem(gfw, f, o.value.r))).sort(byNewest); items.push(...found); note = joinNotes(found.length ? `Events go back ${Math.round(days / 30.4)} months.` : `No port calls, meetings or gaps found in the last ${Math.round(days / 30.4)} months.`, ok.some((o) => o.value.total > 50) && 'Only the newest 50 of each kind are shown.', failed.length && `Not loaded: ${failed.map((f) => f.label.toLowerCase()).join(', ')}.`); } catch (e) { if (e.kind === 'cancelled') throw e; note = `The ship was found but its events did not load: ${e.message}`; }
     } else if (sure.length > 1) note = `${sure.length} ships have used this name. Search by IMO number or MMSI to see one ship’s port calls and gaps.`;
-    return { items, total: total ?? null, note: joinNotes(note, items.length ? 'Credit: Global Fishing Watch, non-commercial use.' : 'Not found here. Naval ships and small boats are often missing.') };
+    return { items, total: total ?? null, note: joinNotes(note, items.length ? 'Powered by Global Fishing Watch (globalfishingwatch.org), non-commercial use.' : 'Not found here. Naval ships and small boats are often missing.') };
   },
 };
 
@@ -203,7 +204,8 @@ async function memos(bbox, ctx) {
     const lats = w.points.map((p) => p[0]), lons = w.points.map((p) => p[1]); const wide = lons.length && Math.max(...lons) - Math.min(...lons) > 180; const mid = (a) => (Math.min(...a) + Math.max(...a)) / 2; const point = !w.points.length ? null : wide ? w.points[0] : [mid(lats), mid(lons)];
     return { w, item: makeItem(nga, { kind: 'alert', title: `${w.kind}: ${w.area.join(', ') || w.id}`, summary: w.text.replace(/\n/g, ' '), key: w.id, series: `nga:${w.id}`, url: 'https://msi.nga.mil/NavWarnings', time: w.time, timeKind: 'issued', outletName: 'US National Geospatial-Intelligence Agency', severity: w.severity, lat: point?.[0], lon: point?.[1], approx: w.points.length > 1 ? 'Middle of the positions listed' : null, facts: [['Warning number', w.id], ['Ends', w.ends ? w.ends.slice(0, 16).replace('T', ' ').concat(' UTC') : null], ['Positions listed', w.points.length || null], ['List dated', v.asOf ? v.asOf.slice(0, 16).replace('T', ' ').concat(' UTC') : null]], caution: 'Read the full wording for the exact area and times.' }, v.r) };
   }));
-  return { rows, note: joinNotes(failed.length && `Not loaded: ${failed.map((f) => f.label).join(', ')}.`, old.length && `The list for ${old.map((o) => o.label).join(' and ')} is dated ${old[0].value.asOf.slice(0, 10)}, so newer warnings may be missing.`) };
+  const broken = (items) => complete(items, failed.length && `Not loaded: ${failed.map((f) => f.label).join(', ')}.`, failed[0]?.error);
+  return { rows, broken, note: joinNotes(failed.length && `Not loaded: ${failed.map((f) => f.label).join(', ')}.`, old.length && `The list for ${old.map((o) => o.label).join(' and ')} is dated ${old[0].value.asOf.slice(0, 10)}, so newer warnings may be missing.`) };
 }
 const inArea = (x, box) => x.w.points.some(([lat, lon]) => inBbox(lat, lon, box));
 const SEA_WORDS = /\b(?:ships?|vessels?|naval|navy|sea|maritime|missiles?|rockets?|launch|exercises?|tankers?|cables?|straits?|gulf|mines?|coast guard|buques?|marina|misil|petrolero)\b/i;
@@ -215,15 +217,16 @@ const nga = {
   async search(q, ctx) {
     const box = q.place?.bbox || null; const d = await memos(box, ctx); const words = newsWordings(q);
     const items = d.rows.filter((x) => (box && inArea(x, box)) || (words.length && feedMatch(`${x.w.text} ${x.w.kind}`, words))).map((x) => x.item).sort(byNewest);
+    d.broken(items);
     return { items: dedupe(items), note: joinNotes(d.note, `${d.rows.length} ${d.rows.length === 1 ? 'warning' : 'warnings'} in force checked.`) };
   },
   panelTitle: 'Warnings at sea', panelTtl: 3600,
   async panel(desk, ctx) {
     const d = await memos(desk?.bbox || null, ctx); const rank = { warning: 0, notice: 1, info: 2 }; const sort = (a, b) => rank[a.severity] - rank[b.severity] || byNewest(a, b);
-    if (desk?.bbox) { const items = d.rows.filter((x) => inArea(x, desk.bbox)).map((x) => x.item).sort(sort); return { items, note: joinNotes(d.note, `Warnings in force in this area: ${items.length} of ${d.rows.length}.`) }; }
-    const items = d.rows.map((x) => x.item).filter((i) => i.severity !== 'info').sort(sort).slice(0, 40); return { items, note: joinNotes(d.note, `Showing security, military and rescue warnings, out of ${d.rows.length} in force.`) };
+    if (desk?.bbox) { const items = d.rows.filter((x) => inArea(x, desk.bbox)).map((x) => x.item).sort(sort); d.broken(items); return { items, note: joinNotes(d.note, `Warnings in force in this area: ${items.length} of ${d.rows.length}.`) }; }
+    const items = d.rows.map((x) => x.item).filter((i) => i.severity !== 'info').sort(sort).slice(0, 40); d.broken(items); return { items, note: joinNotes(d.note, `Showing security, military and rescue warnings, out of ${d.rows.length} in force.`) };
   },
-  layerTitle: 'Warnings at sea', async layer(bbox, ctx) { const d = await memos(bbox, ctx); return { items: d.rows.filter((x) => inArea(x, bbox) && x.item.lat != null).map((x) => x.item), note: joinNotes(d.note, 'Points mark the middle of each area.') }; },
+  layerTitle: 'Warnings at sea', async layer(bbox, ctx) { const d = await memos(bbox, ctx); const seen = d.broken(d.rows.filter((x) => inArea(x, bbox) && x.item.lat != null).map((x) => x.item)); return { items: seen, note: joinNotes(d.note, 'Points mark the middle of each area.') }; },
 };
 
 export default [openwaters, gfw, nga];

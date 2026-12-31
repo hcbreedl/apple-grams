@@ -1,6 +1,6 @@
 // Earthquakes, weather warnings, storms, disasters, tsunamis, satellite heat and disease outbreaks.
 import { defineKey } from '../config.js';
-import { parseXML, SourceError } from '../fetcher.js';
+import { parseXML, SourceError, complete } from '../fetcher.js';
 import { parseFeed } from '../feeds.js';
 import { makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
@@ -33,7 +33,7 @@ export const US_AREAS = [
   ['NJ', 'New Jersey', -75.6, 38.8, -73.8, 41.4], ['NM', 'New Mexico', -109.1, 31.3, -103, 37.1], ['NY', 'New York', -79.8, 40.4, -71.8, 45.1], ['NC', 'North Carolina', -84.4, 33.8, -75.4, 36.6], ['ND', 'North Dakota', -104.1, 45.9, -96.5, 49.1], ['OH', 'Ohio', -84.9, 38.4, -80.5, 42.4],
   ['OK', 'Oklahoma', -103.1, 33.6, -94.4, 37.1], ['OR', 'Oregon', -124.6, 41.9, -116.4, 46.3], ['PA', 'Pennsylvania', -80.6, 39.7, -74.6, 42.3], ['RI', 'Rhode Island', -71.9, 41.1, -71.1, 42.1], ['SC', 'South Carolina', -83.4, 32, -78.5, 35.3], ['SD', 'South Dakota', -104.1, 42.4, -96.4, 46],
   ['TN', 'Tennessee', -90.4, 34.9, -81.6, 36.7], ['TX', 'Texas', -106.7, 25.8, -93.5, 36.6], ['UT', 'Utah', -114.1, 36.9, -109, 42.1], ['VT', 'Vermont', -73.5, 42.7, -71.4, 45.1], ['VA', 'Virginia', -83.7, 36.5, -75.2, 39.5], ['WA', 'Washington', -124.8, 45.5, -116.9, 49.1],
-  ['WV', 'West Virginia', -82.7, 37.2, -77.7, 40.7], ['WI', 'Wisconsin', -92.9, 42.4, -86.7, 47.1], ['WY', 'Wyoming', -111.1, 40.9, -104, 45.1], ['PR', 'Puerto Rico', -67.4, 17.8, -65.1, 18.6], ['VI', 'US Virgin Islands', -65.2, 17.6, -64.5, 18.5], ['GU', 'Guam', 144.6, 13.2, 145, 13.7],
+  ['WV', 'West Virginia', -82.7, 37.2, -77.7, 40.7], ['WI', 'Wisconsin', -92.9, 42.4, -86.7, 47.1], ['WY', 'Wyoming', -111.1, 40.9, -104, 45.1], ['PR', 'Puerto Rico', -67.4, 17.8, -65.1, 18.6], ['VI', 'US Virgin Islands', -65.2, 17.6, -64.5, 18.5], ['GU', 'Guam', 144.6, 13.2, 145, 13.7], ['AS', 'American Samoa', -171.1, -14.6, -168.1, -11], ['MP', 'Northern Mariana Islands', 144.8, 14.1, 146.1, 20.6],
 ].map(([code, name, ...bbox]) => ({ code, name, bbox }));
 const US_CODES = ['US', 'PR', 'VI', 'GU', 'AS', 'MP'];
 /** "Washington" is left out because it usually means the government, and Georgia when the country is meant. */
@@ -112,16 +112,17 @@ async function nws(connector, ctx, scope) {
 }
 
 // ---------- hurricanes ----------
-const STORM = { HU: 'Hurricane', TS: 'Tropical Storm', TD: 'Tropical Depression', STS: 'Subtropical Storm', STD: 'Subtropical Depression' };
+const STORM = { HU: 'Hurricane', TS: 'Tropical Storm', TD: 'Tropical Depression', STS: 'Subtropical Storm', STD: 'Subtropical Depression', TY: 'Typhoon', PTC: 'Post-tropical cyclone', PC: 'Potential tropical cyclone' };
 const STORM_WORDS = /\b(hurricane|hurricanes|tropical|cyclone|storm|storms|huracan|ciclon|tormenta|landfall)\b/;
 const NHC_AREA = [-180, -5, 0, 60];
 export function parseNHC(json) { if (!Array.isArray(json?.activeStorms)) throw badData('The National Hurricane Center'); return json.activeStorms; }
 export function nhcItem(connector, s, meta, place = null) {
-  const kt = num(s.intensity), lat = num(s.latitudeNumeric), lon = num(s.longitudeNumeric); const cat = kt == null || kt < 64 ? null : kt >= 137 ? 5 : kt >= 113 ? 4 : kt >= 96 ? 3 : kt >= 83 ? 2 : 1;
+  const kt = num(s.intensity), lat = num(s.latitudeNumeric ?? s.latitude_numeric), lon = num(s.longitudeNumeric ?? s.longitude_numeric); const mph = num(s.movementSpeed); // NHC: wind in knots, forward speed in miles per hour
+  const cat = kt == null || kt < 64 || !['HU', 'TY'].includes(s.classification) ? null : kt >= 137 ? 5 : kt >= 113 ? 4 : kt >= 96 ? 3 : kt >= 83 ? 2 : 1;
   const adv = s.publicAdvisory; const type = STORM[s.classification] || (s.classification ? `Storm system (${s.classification})` : 'Storm');
   return makeItem(connector, {
     kind: 'alert', key: `${s.id}:${adv?.advNum || s.lastUpdate}`, series: `nhc:${s.id}`, title: `${type} ${s.name}${kt == null ? '' : `, winds ${Math.round(kt * 1.15078)} mph (${Math.round(kt * 1.852)} km/h)`}${cat ? `, category ${cat}` : ''}`, url: adv?.url || s.forecastGraphics?.url || 'https://www.nhc.noaa.gov/', time: adv?.issuance || s.lastUpdate, timeKind: adv?.issuance ? 'issued' : 'updated', allowFuture: true, lat, lon, severity: cat >= 3 ? 'critical' : cat ? 'warning' : 'notice',
-    facts: [['Advisory', adv?.advNum], ['Top wind', kt == null ? null : `${kt} knots`], ['Pressure', num(s.pressure) == null ? null : `${s.pressure} mb`], ['Moving', num(s.movementSpeed) == null ? null : `${s.movementSpeed} knots towards ${s.movementDir}°`], distanceFact(place, lat, lon)],
+    facts: [['Advisory', adv?.advNum], ['Top wind', kt == null ? null : `${kt} knots`], ['Pressure', num(s.pressure) == null ? null : `${s.pressure} mb`], ['Moving', mph == null ? null : `${mph} mph (${Math.round(mph * 1.60934)} km/h) towards ${s.movementDir}°`], distanceFact(place, lat, lon)],
     caution: 'The forecast cone shows where the centre may go. Wind, rain and flooding reach well outside it.',
     links: [['Forecast map', s.forecastGraphics?.url], ['Discussion', s.forecastDiscussion?.url]].filter(([, u]) => u).map(([label, url]) => ({ label, url })),
   }, meta);
@@ -173,7 +174,9 @@ export function tsunamiItem(connector, e, centre, meta, now = Date.now()) {
 async function tsunami(connector, ctx) {
   const got = await Promise.allSettled(TSUNAMI_FEEDS.map(async ([centre, url]) => { const r = await ctx.getText(url, { ttl: 120, staleFor: 1800 }); return parseTsunami(r.text).map((e) => tsunamiItem(connector, e, centre, r)); }));
   const bad = got.filter((g) => g.status === 'rejected'); if (bad.length === got.length) throw bad[0].reason;
-  return { items: worstFirst(got.flatMap((g) => g.value || [])), note: join(bad.length && `One of the two centres did not answer: ${TSUNAMI_FEEDS[got.indexOf(bad[0])][0]}. Its status is unknown.`, 'Each centre’s feed holds only its latest message. Caribbean messages are not in these feeds: check tsunami.gov.') };
+  const heard = got.flatMap((g) => g.value || []);
+  complete(heard, bad.length && `One of the two tsunami centres did not answer.`, bad[0]?.reason);
+  return { items: worstFirst(heard), note: join(bad.length && `One of the two centres did not answer: ${TSUNAMI_FEEDS[got.indexOf(bad[0])][0]}. Its status is unknown.`, 'Each centre’s feed holds only its latest message. Caribbean messages are not in these feeds: check tsunami.gov.') };
 }
 
 // ---------- NASA FIRMS ----------
@@ -204,6 +207,7 @@ async function firms(ctx, bbox, from, to) {
   }));
   const bad = got.filter((g) => g.status === 'rejected'); if (bad.length === got.length) throw bad[0].reason;
   const rows = got.flatMap((g) => g.value || []).filter((x) => Date.parse(x.time) >= from && Date.parse(x.time) < to);
+  complete(rows, bad.length && 'One of the two satellites’ data did not load.', bad[0]?.reason);
   return { rows: rows.sort((a, b) => (b.power ?? 0) - (a.power ?? 0)), start, note: join(bad.length && 'One of the two satellites’ data did not load, so passes are missing.', to - from > 5.5 * DAY && 'Limited to the last 5 days here.') };
 }
 

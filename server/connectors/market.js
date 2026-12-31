@@ -8,7 +8,7 @@ HOST_PACING['api.frankfurter.dev'] = 500;       // no published limit
 HOST_PACING['api.eia.gov'] = 800;               // 5,000 an hour
 HOST_PACING['api.stlouisfed.org'] = 600;        // 120 a minute
 defineKey('EIA_KEY', { label: 'US Energy Information Administration', signup: 'https://www.eia.gov/opendata/register.php', gives: 'Daily Brent and WTI oil prices.' });
-defineKey('FRED_KEY', { label: 'FRED (St. Louis Fed)', signup: 'https://fredaccount.stlouisfed.org/apikeys', gives: 'The same daily oil prices, used if there is no EIA key.' });
+defineKey('FRED_KEY', { label: 'FRED (St. Louis Fed)', signup: 'https://fredaccount.stlouisfed.org/apikeys', gives: 'The same daily oil prices, used if there is no EIA key. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.' });
 
 const CURRENCIES = { EUR: 'Euro', GBP: 'British pound', JPY: 'Japanese yen', CNY: 'Chinese yuan', MXN: 'Mexican peso', BRL: 'Brazilian real', CAD: 'Canadian dollar', CHF: 'Swiss franc', ILS: 'Israeli shekel', INR: 'Indian rupee', KRW: 'South Korean won', TRY: 'Turkish lira', PLN: 'Polish zloty' };
 const NO_RATE = { CU: 'Cuban peso', VE: 'Venezuelan bolivar', RU: 'Russian rouble', IR: 'Iranian rial', UA: 'Ukrainian hryvnia', TW: 'Taiwan dollar', NI: 'Nicaraguan cordoba', SY: 'Syrian pound' };
@@ -37,12 +37,14 @@ export function oilItem(name, points, source, c, meta) {
 }
 export function parseEIA(json, series) { const rows = json?.response?.data; if (!Array.isArray(rows)) throw new SourceError('The energy agency replied in an unexpected format.', 'bad-data'); return rows.filter((r) => r.series === series && r.value != null && r.value !== '').map((r) => [r.period, Number(r.value)]); }
 export function parseFRED(json) { if (!Array.isArray(json?.observations)) throw new SourceError('FRED replied in an unexpected format.', 'bad-data'); return json.observations.filter((o) => o.value !== '.' && o.value !== '').map((o) => [o.date, Number(o.value)]); }
+const FRED_NOTICE = 'This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.';
 async function oil(c, ctx) {
   const eia = ctx.getKey('EIA_KEY'); const fred = ctx.getKey('FRED_KEY'); if (!eia && !fred) return { items: [], note: 'Add a free EIA or FRED key in Settings to see oil prices.' };
   const viaEIA = async () => { const u = new URLSearchParams({ api_key: eia, frequency: 'daily', 'data[0]': 'value', start: start(30), 'sort[0][column]': 'period', 'sort[0][direction]': 'desc', length: '100' }); for (const [, id] of OILS) u.append('facets[series][]', id); const r = await ctx.getJSON(`https://api.eia.gov/v2/petroleum/pri/spt/data/?${u}`, { ttl: 3600 }); return OILS.map(([name, id]) => oilItem(name, parseEIA(r.json, id), { name: 'US Energy Information Administration', site: 'https://www.eia.gov', url: 'https://www.eia.gov/dnav/pet/pet_pri_spt_s1_d.htm' }, c, r)); };
   const viaFRED = () => Promise.all(OILS.map(async ([name, , id]) => { const r = await ctx.getJSON(`https://api.stlouisfed.org/fred/series/observations?${new URLSearchParams({ series_id: id, api_key: fred, file_type: 'json', observation_start: start(30), sort_order: 'desc', limit: '40' })}`, { ttl: 3600 }); return oilItem(name, parseFRED(r.json), { name: 'FRED, Federal Reserve Bank of St. Louis', site: 'https://fred.stlouisfed.org', url: `https://fred.stlouisfed.org/series/${id}` }, c, r); }));
-  if (!eia) return { items: await viaFRED() };
-  try { return { items: await viaEIA() }; } catch (e) { if (fred) return { items: await viaFRED() }; throw e; }
+  const fromFRED = async () => ({ items: await viaFRED(), note: FRED_NOTICE });
+  if (!eia) return fromFRED();
+  try { return { items: await viaEIA() }; } catch (e) { if (fred) return fromFRED(); throw e; }
 }
 const market = {
   id: 'market', name: 'Exchange rates and oil', group: 'market', about: 'Are the dollar and oil prices moving with events?',

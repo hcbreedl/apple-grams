@@ -1,6 +1,6 @@
 // Internet, power and cloud outages, and signs of censorship.
 import { defineKey } from '../config.js';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { parseFeed } from '../feeds.js';
 import { makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
@@ -81,6 +81,7 @@ async function ioda(connector, ctx, type, code, win) {
   const all = parseSignals(sig.value.json).filter((s) => SIGNALS[s.source]); const order = Object.keys(SIGNALS); all.sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   const name = all[0]?.entity || code; const about = { from: since * 1000, to: until * 1000, place: name, url: human };
   let events = [], evNote = ''; try { if (ev.status === 'rejected') throw ev.reason; events = parseEvents(ev.value.json); evNote = events.length ? '' : EMPTY_EVENTS; } catch (e) { evNote = `IODA’s event list did not load (${e.message}).`; }
+  complete([...all, ...events], ev.status === 'rejected' && evNote, ev.reason);
   return {
     items: [...all.map((s) => signalItem(connector, s, about, sig.value)), ...events.sort((a, b) => b.start - a.start).map((e) => eventItem(connector, e, human, ev.value))],
     note: join(!all.length && 'IODA has no signals for this in the period.', all.length && !all.some((s) => s.source === 'ping-slash24') && 'The active probing signal, the one that shows power cuts, is missing.', evNote, 'Source: IODA, Georgia Tech.'),
@@ -97,13 +98,13 @@ export function parseRadar(json, field) {
 }
 const iso16 = (v) => (v ? `${String(v).replace('T', ' ').slice(0, 16)} UTC` : null);
 export function radarOutage(connector, a, meta) {
-  const where = (a.locationsDetails || []).map((l) => l.name).join(', ') || (a.locations || []).join(', '); const nets = (a.asnsDetails || []).map((n) => `${n.name} (AS${n.asn})`).join(', '); const scope = a.outage?.outageType;
+  const where = (a.locationsDetails || []).map((l) => l?.name).filter(Boolean).join(', ') || (a.locations || []).filter(Boolean).join(', '); const nets = (a.asnsDetails || []).filter(Boolean).map((n) => (n.name ? `${n.name} (AS${n.asn})` : `AS${n.asn}`)).join(', '); const scope = a.outage?.outageType;
   return makeItem(connector, { kind: 'event', key: `outage:${a.id}`, title: cleanText(a.description) || `Internet outage, ${where}`, url: 'https://radar.cloudflare.com/outage-center', time: a.startDate, timeKind: 'occurred', severity: a.endDate ? 'notice' : scope === 'NATIONWIDE' ? 'critical' : 'warning', facts: [['Where', where], ['Networks', nets], ['Cause given', a.outage?.outageCause ? words(a.outage.outageCause) : null], ['Extent', scope ? words(scope) : null], ['Started', iso16(a.startDate)], ['Ended', iso16(a.endDate) || 'No end given, so it may still be going on']], links: a.linkedUrl ? [{ label: 'Cloudflare’s post', url: a.linkedUrl }] : [] }, meta);
 }
 const ANOMALY = { UNVERIFIED: 'Not checked by a person', TP: 'Marked as real by Cloudflare', VERIFIED: 'Verified by Cloudflare' };
 export function radarAnomaly(connector, a, meta) {
   const net = a.asnDetails, where = a.locationDetails?.name || net?.location?.name || ''; const code = (a.locationDetails?.code || net?.location?.code || '').toLowerCase();
-  return makeItem(connector, { kind: 'event', key: `anomaly:${a.uuid}`, title: `Unusual drop in traffic: ${net ? `${net.name} (AS${net.asn}), ` : ''}${where}`, url: net ? `https://radar.cloudflare.com/as${net.asn}` : `https://radar.cloudflare.com/${code}`, time: a.startDate, timeKind: 'occurred', severity: a.status === 'UNVERIFIED' ? 'info' : a.endDate ? 'notice' : 'warning', facts: [['Status', ANOMALY[a.status] || a.status], ['Started', iso16(a.startDate)], ['Ended', iso16(a.endDate) || 'No end given']], caution: a.status === 'UNVERIFIED' ? 'Found by a computer and not checked. Many turn out to be nothing.' : null }, meta);
+  return makeItem(connector, { kind: 'event', key: `anomaly:${a.uuid}`, title: `Unusual drop in traffic: ${net ? `${net.name ? `${net.name} (AS${net.asn})` : `AS${net.asn}`}, ` : ''}${where}`, url: net ? `https://radar.cloudflare.com/as${net.asn}` : `https://radar.cloudflare.com/${code}`, time: a.startDate, timeKind: 'occurred', severity: a.status === 'UNVERIFIED' ? 'info' : a.endDate ? 'notice' : 'warning', facts: [['Status', ANOMALY[a.status] || a.status], ['Started', iso16(a.startDate)], ['Ended', iso16(a.endDate) || 'No end given']], caution: a.status === 'UNVERIFIED' ? 'Found by a computer and not checked. Many turn out to be nothing.' : null }, meta);
 }
 async function radar(connector, ctx, filter, win) {
   const opts = { ttl: 600, headers: { authorization: `Bearer ${ctx.getKey('CLOUDFLARE_RADAR_TOKEN')}` } };
@@ -112,6 +113,7 @@ async function radar(connector, ctx, filter, win) {
   const [a, b] = await Promise.allSettled([ctx.getJSON(url('annotations/outages', 28), opts).then((r) => parseRadar(r.json, 'annotations').map((x) => radarOutage(connector, x, r))), Object.keys(filter).length ? ctx.getJSON(url('traffic_anomalies', 7), opts).then((r) => parseRadar(r.json, 'trafficAnomalies').filter((x) => !filter.location || [x.locationDetails?.code, x.asnDetails?.location?.code].includes(filter.location)).map((x) => radarAnomaly(connector, x, r))) : Promise.resolve([])]);
   if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
   if (a.status === 'rejected' && !Object.keys(filter).length) throw a.reason;
+  complete([...(a.value || []), ...(b.value || [])], [a.status === 'rejected' && `The list of confirmed outages did not load (${a.reason.message}).`, b.status === 'rejected' && `The list of unusual drops did not load (${b.reason.message}).`], a.reason || b.reason);
   return { items: [...(a.value || []), ...(b.value || [])].sort((x, y) => String(y.time).localeCompare(String(x.time))), note: join(a.status === 'rejected' && `The list of confirmed outages did not load (${a.reason.message}).`, b.status === 'rejected' && `The list of unusual drops did not load (${b.reason.message}).`, win?.named ? win.note : 'Confirmed outages cover at least the last 28 days, unusual drops at least 7.', 'Staff write the outage list by hand, so it lags and is not complete. Source: Cloudflare Radar (CC BY-NC 4.0).') };
 }
 
@@ -141,7 +143,7 @@ export function parseFindings(json) { if (!Array.isArray(json?.incidents)) throw
 const text0 = (v) => cleanText(v).slice(0, 500);
 export function readAWS(text) {
   const groups = new Map(); for (const e of parseFeed(text).entries) { const k = e.id.split('#').pop().replace(/_\d+$/, ''); groups.set(k, [...(groups.get(k) || []), e]); }
-  return [...groups].map(([k, list]) => { const s = list.sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt))); const [state, ...rest] = s[0].title.split(': '); return { title: `${rest.join(': ') || state} (${k.replace(/-/g, ' ')})`, open: !/^Service is operating normally/i.test(s[0].title), start: s.at(-1).publishedAt, updated: s[0].publishedAt, state, url: 'https://health.aws.amazon.com/health/status', text: /[\u3040-\u30ff]/.test(s[0].summary) ? '' : s[0].summary }; });
+  return [...groups].map(([k, list]) => { const s = list.sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt))); const [state, ...rest] = s[0].title.split(': '); return { title: `${rest.join(': ') || state} (${k.replace(/-/g, ' ')})`, open: !/^Service is operating normally|\[RESOLVED\]/i.test(s[0].title), start: s.at(-1).publishedAt, updated: s[0].publishedAt, state, url: 'https://health.aws.amazon.com/health/status', text: /[\u3040-\u30ff]/.test(s[0].summary) ? '' : s[0].summary }; });
 }
 export function readAzure(text) { return parseFeed(text).entries.map((e) => ({ title: e.title, open: !/^(mitigated|resolved)\b/i.test(e.title), start: e.publishedAt, updated: null, state: (e.title.match(/^(\w+) - /) || [])[1] || 'Listed', url: 'https://azure.status.microsoft/en-us/status', text: e.summary })); }
 export const readGoogle = (base) => (json) => { if (!Array.isArray(json)) throw badData('Google'); return json.map((i) => ({ title: `${cleanText(i.service_name) ? `${cleanText(i.service_name)}: ` : ''}${text0(i.external_desc).replace(/\*\*[\w ]{3,20}:\*\*\s*|\*+/g, '').slice(0, 220)}`, open: !i.end, start: i.begin, updated: i.modified, state: words(i.status_impact || ''), url: i.uri ? base + i.uri : base, text: text0(i.most_recent_update?.text) })); };
@@ -161,11 +163,12 @@ const J = 'json', T = 'text';
 export const PROVIDERS = [
   { name: 'Amazon Web Services', words: /\b(aws|amazon)\b/, url: 'https://status.aws.amazon.com/rss/all.rss', as: T, read: readAWS },
   { name: 'Microsoft Azure', words: /\b(azure|microsoft)\b/, url: 'https://azure.status.microsoft/en-us/status/feed/', as: T, read: readAzure },
-  { name: 'Microsoft 365', words: /\b(microsoft|office|outlook|teams|exchange|onedrive|365)\b/, url: 'https://status.cloud.microsoft/api/posts/mac', as: J, read: readMicrosoft },
+  { name: 'Microsoft 365', words: /\b(microsoft|office|outlook|teams|exchange|onedrive|365)\b/, url: 'https://status.cloud.microsoft/api/posts/mac', as: J, read: readMicrosoft, limit: 'Microsoft’s public page is mainly for when its admin centre is unreachable, so silence there does not show that Teams or Outlook are working.' },
   { name: 'Google Cloud', words: /\b(google|gcp)\b/, url: 'https://status.cloud.google.com/incidents.json', as: J, read: readGoogle('https://status.cloud.google.com/') },
   { name: 'Google Workspace', words: /\b(google|gmail|workspace|meet|drive)\b/, url: 'https://www.google.com/appsstatus/dashboard/incidents.json', as: J, read: readGoogle('https://www.google.com/appsstatus/dashboard/') },
   { name: 'Cloudflare', words: /\bcloudflare\b/, url: 'https://www.cloudflarestatus.com/api/v2/incidents/unresolved.json', as: J, read: readStatuspage },
-  { name: 'Akamai', words: /\b(akamai|linode)\b/, url: 'https://www.akamaistatus.com/history.rss', as: T, read: readHistory },
+  { name: 'Linode', words: /\blinode\b/, url: 'https://status.linode.com/api/v2/incidents/unresolved.json', as: J, read: readStatuspage },
+  { name: 'Akamai', words: /\bakamai\b/, url: 'https://www.akamaistatus.com/history.rss', as: T, read: readHistory },
   { name: 'GitHub', words: /\bgithub\b/, url: 'https://www.githubstatus.com/history.rss', as: T, read: readHistory },
   { name: 'Slack', words: /\bslack\b/, url: 'https://slack-status.com/api/v2.0.0/current', as: J, read: readSlack },
   { name: 'Zoom', words: /\bzoom\b/, url: 'https://www.zoomstatus.com/history.rss', as: T, read: readHistory },
@@ -180,7 +183,8 @@ async function providers(connector, ctx, list, keep) {
   const got = await Promise.allSettled(list.map(async (p) => { const r = p.as === J ? await ctx.getJSON(p.url, { ttl: 180, maxBytes: 20e6 }) : await ctx.getText(p.url, { ttl: 180, maxBytes: 20e6 }); return p.read(p.as === J ? r.json : r.text).filter(keep).map((x) => statusItem(connector, p.name, x, r)); }));
   const bad = list.filter((p, i) => got[i].status === 'rejected'); if (bad.length === list.length) throw got[0].reason;
   const items = got.flatMap((g) => g.value || []).sort((a, b) => (a.severity === 'warning' ? 0 : 1) - (b.severity === 'warning' ? 0 : 1) || String(b.time).localeCompare(String(a.time)));
-  return { items, note: join(bad.length && `Could not read ${bad.map((p) => p.name).join(', ')}, so their status is unknown.`, `Checked ${list.length - bad.length} of ${list.length} status pages.`, 'Companies report their own problems, often late.') };
+  complete(items, bad.length && `Could not read ${bad.map((p) => p.name).join(', ')}, so their status is unknown.`, got.find((g) => g.reason)?.reason);
+  return { items, note: join(list.some((p) => p.limit) && list.find((p) => p.limit).limit, bad.length && `Could not read ${bad.map((p) => p.name).join(', ')}, so their status is unknown.`, `Checked ${list.length - bad.length} of ${list.length} status pages.`, 'Companies report their own problems, often late.') };
 }
 
 // ---------- MassOutage ----------
@@ -209,7 +213,8 @@ export default [
     async panel(desk, ctx) {
       const now = Date.now(); if (desk.countries?.length) {
         const list = desk.countries.slice(0, 2); const got = await Promise.allSettled(list.map((cc) => ioda(this, ctx, 'country', cc, { from: now - 3 * DAY, to: now }))); const bad = list.filter((_, i) => got[i].status === 'rejected'); if (bad.length === list.length) throw got[0].reason;
-        const good = got.filter((g) => g.value).map((g) => g.value); return { items: good.flatMap((g) => g.items), note: join(bad.length && `${bad.join(', ')} did not load.`, 'Last 3 days.', good[0].note), extra: good[0].extra };
+        const good = got.filter((g) => g.value).map((g) => g.value); complete(good.flatMap((g) => g.items), bad.length && `${bad.join(', ')} did not load.`, got.find((g) => g.reason)?.reason);
+        return { items: good.flatMap((g) => g.items), note: join(bad.length && `${bad.join(', ')} did not load.`, 'Last 3 days.', good[0].note), extra: good[0].extra };
       }
       const until = Math.floor(now / 6e5) * 600; const r = await ctx.getJSON(`${IODA}/outages/events?entityType=country&from=${until - 86400}&until=${until}&format=codf&limit=500`, IODA_FETCH); const all = parseEvents(r.json).filter((e) => e.source === 'bgp' || e.source === 'ping-slash24'); const fault = sharedFault(all);
       const items = all.sort((a, b) => (b.seconds || 0) - (a.seconds || 0)).slice(0, 40).map((e) => eventItem(this, e, `https://ioda.inetintel.cc.gatech.edu/country/${e.code}?from=${until - 86400}&until=${until}`, r));
@@ -248,6 +253,7 @@ export default [
       const c = await countryOf(q); const win = windowFor(q, { maxDays: 90 }); const iso = (ms) => new Date(ms).toISOString().slice(0, 10); const since = iso(Math.min(win.from, win.to - 7 * DAY)), until = iso(win.to + DAY);
       const [a, b] = await Promise.allSettled([ctx.getJSON(`https://api.ooni.io/api/v1/aggregation?${new URLSearchParams({ probe_cc: c.cc, since, until, axis_x: 'measurement_start_day', axis_y: 'test_name' })}`, { ttl: 3600, timeout: 25000 }).then((r) => parseOONI(r.json).map((s) => ooniItem(this, s, { ...c, until: iso(win.to) }, r))), ctx.getJSON('https://api.ooni.io/api/v1/incidents/search?only_mine=false', { ttl: 21600 }).then((r) => parseFindings(r.json).filter((i) => (i.CCs || []).includes(c.cc)).map((i) => makeItem(this, { kind: 'record', key: i.id, title: i.title, url: `https://explorer.ooni.org/findings/${i.id}`, time: i.start_time, dateOnly: true, timeKind: 'occurred', facts: [['Ended', i.end_time ? String(i.end_time).slice(0, 10) : 'No end given'], ['Type', 'Written finding by researchers']] }, r)))]);
       if (a.status === 'rejected') throw a.reason;
+      complete([...a.value, ...(b.value || [])], b.status === 'rejected' && 'OONI’s written findings did not load.', b.reason);
       return { items: [...a.value, ...(b.value || [])], note: join(c.note, a.value.length ? `Tests from ${since} on.` : `No volunteer ran a test in ${c.name} since ${since}. That says nothing about blocking either way.`, b.status === 'rejected' && 'OONI’s written findings did not load.', 'Source: OONI (CC BY-NC-SA 4.0).') };
     },
   },
@@ -256,7 +262,7 @@ export default [
     about: 'Do Amazon, Microsoft, Google, Cloudflare or other large providers admit a problem?', caveat: 'Companies report their own problems, often late. A large outage can come before any of them says so.',
     accepts: ['topic'], when: (q) => hits(q, DOWN) && (PROVIDERS.some((p) => hits(q, p.words)) || hits(q, /\b(internet|cloud|website|websites|web|online|app|apps|service|services|bank|airline)\b/)),
     async search(q, ctx) { const win = windowFor(q); const named = PROVIDERS.filter((p) => hits(q, p.words)); const out = await providers(this, ctx, named.length ? named : PROVIDERS, (x) => (x.open && !win.named) || (named.length > 0 && Date.parse(x.updated || x.start) >= win.from && Date.parse(x.start || x.updated) <= win.to)); return { ...out, note: join(out.items.length ? '' : 'No open incident is listed.', win.named && win.note, out.note) }; },
-    async panel(desk, ctx) { const out = await providers(this, ctx, PROVIDERS, (x) => x.open); return { ...out, note: join(out.items.length ? '' : 'No open incident is listed.', out.note) }; },
+    async panel(desk, ctx) { const out = await providers(this, ctx, PROVIDERS, (x) => x.open); return { ...out, note: join(out.items.length ? '' : 'No open incident is listed on the pages that could be read.', out.note) }; },
     panelTitle: 'Cloud and internet providers', panelTtl: 300,
   },
   {

@@ -1,6 +1,6 @@
 // US government documents, statements, travel advice, Congress and federal courts.
 import { defineKey, getKey } from '../config.js';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { deskFirst, makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
 import { cleanText, fold, toISO } from '../util.js';
@@ -28,7 +28,7 @@ const deskNames = (desk) => (desk?.countries || []).filter((c) => c !== 'US').ma
 async function several(jobs) {
   const done = await Promise.allSettled(jobs.map(([, p]) => p));
   if (done.every((d) => d.status === 'rejected')) throw done[0].reason;
-  return { ok: done.map((d) => (d.status === 'fulfilled' ? d.value : null)), missing: done.map((d, i) => (d.status === 'rejected' ? `${jobs[i][0]} could not be loaded: ${d.reason?.message || 'unknown problem.'}` : '')).filter(Boolean) };
+  return { cause: done.find((d) => d.status === 'rejected')?.reason, ok: done.map((d) => (d.status === 'fulfilled' ? d.value : null)), missing: done.map((d, i) => (d.status === 'rejected' ? `${jobs[i][0]} could not be loaded: ${d.reason?.message || 'unknown problem.'}` : '')).filter(Boolean) };
 }
 const need = (json, field, who) => { if (!Array.isArray(json?.[field])) throw new SourceError(`${who} replied in an unexpected format.`, 'bad-data'); return json[field]; };
 
@@ -66,24 +66,26 @@ const federalRegister = {
   homepage: 'https://www.federalregister.gov', hosts: ['www.federalregister.gov'], accepts: ['topic', 'company', 'person', 'place'],
   async search(q, ctx) {
     const term = subject(q); const days = Math.max(90, Math.ceil((q.spanHours || 72) / 24)); const since = daysAgo(days);
-    const { ok, missing } = await several([
+    const { ok, missing, cause } = await several([
       ['Published documents', ctx.getJSON(frURL({ 'conditions[term]': searchText(q), 'conditions[publication_date][gte]': since }), { ttl: 900 })],
       ['The pre-publication desk', ctx.getJSON(INSPECTION, { ttl: 900, maxBytes: 20_000_000 })],
     ]);
     const [pub, pre] = ok; const items = pub ? parseFR(pub.json, federalRegister, pub) : [];
     if (pre) items.push(...filterEntries(parseInspection(pre.json, federalRegister, pre), { text: term, place: q.type === 'place' ? null : q.place }));
     const total = pub?.json.count ?? null;
+    complete(items, missing, cause);
     return { items, total, note: [`Covers documents published since ${fmtDate(since)}, plus those waiting to be published.`, total > 40 ? `Showing the newest 40 of ${total >= 10000 ? 'at least 10,000' : nf(total)}.` : '', ...missing].filter(Boolean).join(' ') };
   },
   async panel(desk, ctx) {
     const names = deskNames(desk); const since = daysAgo(45);
     const jobs = [['Presidential documents', ctx.getJSON(frURL({ 'conditions[type][]': 'PRESDOCU', 'conditions[publication_date][gte]': since }, 20), { ttl: 1800 })], ['The pre-publication desk', ctx.getJSON(INSPECTION, { ttl: 1800, maxBytes: 20_000_000 })],
       ...names.map((n) => [`Documents about ${n}`, ctx.getJSON(frURL({ 'conditions[term]': `"${n}"`, 'conditions[publication_date][gte]': since }, 20), { ttl: 1800 })])];
-    const { ok, missing } = await several(jobs); const [pres, pre, ...rest] = ok;
+    const { ok, missing, cause } = await several(jobs); const [pres, pre, ...rest] = ok;
     const items = new Map(); const put = (list) => { for (const i of list) if (!items.has(i.id)) items.set(i.id, i); };
     for (const r of rest) if (r) put(parseFR(r.json, federalRegister, r));
     if (pres) put(parseFR(pres.json, federalRegister, pres));
     if (pre) { const raw = need(pre.json, 'results', 'The Federal Register pre-publication desk'); put(parseInspection({ results: raw.filter((d) => /PRESDOCU|Presidential/i.test(d.type || '') || names.some((n) => fold(`${d.title} ${d.toc_subject} ${d.toc_doc} ${agencies(d)}`).includes(fold(n)))) }, federalRegister, pre)); }
+    complete([...items.values()], missing, cause);
     return { items: [...items.values()].sort(byTime).slice(0, 30), note: [`Presidential documents${names.length ? ` and documents that mention ${names.join(' or ')}` : ''} since ${fmtDate(since)}.`, ...missing].join(' ') };
   },
   panelTitle: 'Rules and orders', panelTtl: 1800,
@@ -92,14 +94,15 @@ const federalRegister = {
 // ---------- White House and War Department ----------
 const feedItem = (c, e, r, extra = {}) => makeItem(c, { kind: 'official', title: e.title, summary: e.summary, url: e.link, key: e.id, time: e.publishedAt, timeKind: 'published', author: e.author, ...extra }, r);
 function feedConnector(c, feeds, forCompany) {
-  const load = async (list, ctx) => { const { ok, missing } = await several(list.map(([name, url]) => [name, ctx.getFeed(url, { ttl: 300 })])); return { feeds: ok.filter(Boolean), missing }; };
+  const load = async (list, ctx) => { const { ok, missing, cause } = await several(list.map(([name, url]) => [name, ctx.getFeed(url, { ttl: 300 })])); return { feeds: ok.filter(Boolean), missing, cause }; };
   const dedupe = (items) => [...new Map(items.map((i) => [i.id, i])).values()].sort(byTime);
   c.search = async (q, ctx) => {
-    const { feeds: got, missing } = await load(q.type === 'company' && forCompany ? [forCompany] : feeds, ctx);
+    const { feeds: got, missing, cause } = await load(q.type === 'company' && forCompany ? [forCompany] : feeds, ctx);
     const items = dedupe(got.flatMap((r) => filterEntries(r.entries, { ...q, text: subject(q) }).map((e) => feedItem(c, e, r))));
+    complete(items, missing, cause);
     return { items: items.slice(0, 40), note: [`Checked only the ${nf(got.reduce((n, r) => n + r.entries.length, 0))} newest posts, by title and summary.`, ...missing].join(' ') };
   };
-  c.panel = async (desk, ctx) => { const { feeds: got, missing } = await load(feeds, ctx); const { items, note } = deskFirst(dedupe(got.flatMap((r) => r.entries.map((e) => feedItem(c, e, r)))), desk); return { items: items.slice(0, 20), note: [note, ...missing].filter(Boolean).join(' ') || null }; };
+  c.panel = async (desk, ctx) => { const { feeds: got, missing, cause } = await load(feeds, ctx); const { items, note } = deskFirst(dedupe(got.flatMap((r) => r.entries.map((e) => feedItem(c, e, r)))), desk); complete(items, missing, cause); return { items: items.slice(0, 20), note: [note, ...missing].filter(Boolean).join(' ') || null }; };
   return c;
 }
 const whiteHouse = feedConnector({
@@ -146,6 +149,7 @@ async function adviceFor(codes, ctx) {
   ]);
   const us = abroad.length ? ok.shift() : null; const items = ok.filter((x) => x && typeof x !== 'string'); const notes = [...missing, ...ok.filter((x) => typeof x === 'string')];
   if (us) for (const c of abroad) { const hit = findAdvisory(us.entries, c); if (hit) items.push(usAdvisoryItem(travelAdvice, hit, c.iso2, us)); else notes.push(`The US list has no entry named ${c.name}.`); }
+  if (!items.length && missing.length) throw new SourceError(notes.join(' '), 'error');
   return { items, note: notes.join(' ') || null };
 }
 const travelAdvice = {
@@ -166,7 +170,7 @@ const embassyHost = (code) => `${{ GB: 'uk' }[code] || code.toLowerCase()}.usemb
 async function embassyAlerts(codes, ctx) {
   const list = codes.filter((c) => c !== 'US' && countryByCode(c)).slice(0, 4); if (!list.length) return { items: [], note: 'This situation has no country with a US embassy feed.' };
   const byGoogle = new Set();
-  const { ok, missing } = await several(list.map((c) => [`Alerts for ${countryByCode(c).name}`, ctx.getFeed(`https://${embassyHost(c)}/category/alert/feed/`, { ttl: 300 }).catch(async (e) => {
+  const { ok, missing, cause } = await several(list.map((c) => [`Alerts for ${countryByCode(c).name}`, ctx.getFeed(`https://${embassyHost(c)}/category/alert/feed/`, { ttl: 300 }).catch(async (e) => {
     // Some embassy sites refuse every automated reader. Google News indexes the same notices.
     if (e.kind !== 'blocked') throw e;
     const r = await ctx.getFeed(`https://news.google.com/rss/search?q=${encodeURIComponent(googleQuery({ text: `site:${embassyHost(c)}` }, 24 * 30))}&hl=en-US&gl=US&ceid=US:en`, { ttl: 600 }).catch(() => { throw e; });
@@ -176,7 +180,8 @@ async function embassyAlerts(codes, ctx) {
     kind: 'alert', title: e.title, summary: e.summary, url: e.link, key: e.id, time: e.publishedAt, timeKind: 'published', severity: /security alert|shelter|depart|evacuat/i.test(e.title) ? 'warning' : 'notice', outletName: `US Embassy, ${countryByCode(list[i]).name}`, outletUrl: `https://${embassyHost(list[i])}`,
     ...(byGoogle.has(list[i]) ? { links: [{ label: 'All alerts on the embassy’s own page', url: `https://${embassyHost(list[i])}/category/alert/` }], caution: 'Title and date only, as listed by Google News. Open the notice to read what it says.' } : {}),
   }, r)) : []));
-  return { items: items.sort(byTime), note: ['A newer alert does not cancel an older one unless it says so. Read each.', byGoogle.size && `The embassy site refused this app, so ${byGoogle.size === 1 ? 'its' : 'these'} alerts come from Google News and may be incomplete.`, ...missing].filter(Boolean).join(' ') };
+  complete(items, missing, cause);
+    return { items: items.sort(byTime), note: ['A newer alert does not cancel an older one unless it says so. Read each.', byGoogle.size && `The embassy site refused this app, so ${byGoogle.size === 1 ? 'its' : 'these'} alerts come from Google News and may be incomplete.`, ...missing].filter(Boolean).join(' ') };
 }
 const embassies = {
   id: 'us-embassy', name: 'US embassy alerts', group: 'official', about: 'What is the US embassy telling Americans there right now?',
@@ -221,10 +226,11 @@ const congress = {
         throw e;
       }
     }
-    const { ok, missing } = await several([['Bills', recentBills(ctx)], ['Research reports', ctx.getJSON(`${CONGRESS}/crsreport?format=json&limit=250&fromDateTime=${daysAgo(120)}T00:00:00Z`, { headers: auth(ctx), ttl: 21600 })]]);
+    const { ok, missing, cause } = await several([['Bills', recentBills(ctx)], ['Research reports', ctx.getJSON(`${CONGRESS}/crsreport?format=json&limit=250&fromDateTime=${daysAgo(120)}T00:00:00Z`, { headers: auth(ctx), ttl: 21600 })]]);
     const [b, crs] = ok; const query = { ...q, text: subject(q) }; const items = []; const notes = [];
     if (b) { items.push(...filterEntries(b.bills.map((x) => asEntry(x, x.title, x.latestAction?.text)), query).map((e) => billItem(congress, e.x, b.r))); notes.push(`Congress.gov has no word search, so this checks the titles of the ${b.bills.length} bills updated most recently in the ${ordinal(b.n)} Congress.`); }
     if (crs) items.push(...filterEntries(need(crs.json, 'CRSReports', 'Congress.gov').map((x) => asEntry(x, x.title)), query).map(({ x }) => makeItem(congress, { kind: 'reference', title: x.title, summary: 'Congressional Research Service report: neutral background written for members of Congress.', key: `crs:${x.id}`, url: `https://www.congress.gov/crs-product/${x.id}`, time: x.updateDate || x.publishDate, timeKind: 'updated', outletName: 'Congressional Research Service', outletUrl: 'https://www.congress.gov', facts: [['Report', x.id], ['First published', fmtDate(x.publishDate)], ['Status', x.status]] }, crs)));
+    complete(items, missing, cause);
     return { items: items.sort(byTime).slice(0, 40), note: [...notes, ...missing].join(' ') };
   },
   async panel(desk, ctx) {
@@ -312,9 +318,10 @@ const courtFeeds = {
   async search(q, ctx) {
     const url = (type) => { const u = new URLSearchParams({ type, q: q.ids?.docket ? '' : phrase(q) }); if (q.ids?.docket) u.set('docket_number', docketCore(q.ids.docket)); return `${CL}/feed/search/?${u}`; };
     const jobs = [['Opinions', 'o', 'Court opinion']]; if (!getKey('COURTLISTENER_TOKEN') || q.ids?.docket) jobs.unshift(['Filings', 'r', 'Court filing']);
-    const { ok, missing } = await several(jobs.map(([name, t]) => [name, ctx.getFeed(url(t), { ttl: 900, timeout: 25000 })]));
+    const { ok, missing, cause } = await several(jobs.map(([name, t]) => [name, ctx.getFeed(url(t), { ttl: 900, timeout: 25000 })]));
     const found = ok.flatMap((r, i) => (r ? r.entries.map((e) => makeItem(courtFeeds, { kind: 'record', title: e.title, summary: e.summary, url: e.link && new URL(e.link, CL).href, key: e.id || e.link, time: e.publishedAt || e.updatedAt, timeKind: 'filed', dateOnly: true, outletName: 'CourtListener', outletUrl: CL, facts: [['Kind', jobs[i][2]], ['Court', e.author], ['Case number', q.ids?.docket ? docketCore(q.ids.docket) : '']], caution: jobs[i][1] === 'r' ? COURT_CAUTION : null }, r)) : [])); const items = q.ids?.docket ? found : byCase(found);
-    return { items: items.sort(byTime), note: [q.ids?.docket ? 'Courts reuse case numbers, so check the court name.' : 'From the 20 newest filings and 20 newest opinions that match.', PARTIAL, ...missing].join(' ') };
+    complete(items, missing, cause);
+    return { items: items.sort(byTime), note: [q.ids?.docket ? 'Courts reuse case numbers, so check the court name.' : `From the ${jobs.map(([n]) => `20 newest ${n.toLowerCase()}`).join(' and ')} that match.`, PARTIAL, ...missing].join(' ') };
   },
 };
 export default [federalRegister, whiteHouse, warDept, travelAdvice, embassies, congress, govinfo, regulations, courtlistener, courtFeeds];

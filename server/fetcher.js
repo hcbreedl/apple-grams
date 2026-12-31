@@ -28,6 +28,13 @@ export class SourceError extends Error {
   constructor(message, kind = 'error', status = null) { super(message); this.kind = kind; this.status = status; }
 }
 
+/** "Nothing found" is only true if every part of a search worked. With a part missing, an empty answer is a failure. */
+export function complete(items, problems, cause) {
+  const said = [problems].flat().filter(Boolean);
+  if (!items.length && said.length) throw new SourceError(`${said.join(' ')} The rest of the search found nothing.`, cause?.kind || 'error');
+  return items;
+}
+
 export function redact(text) {
   let out = String(text ?? '');
   for (const s of allSecretValues()) out = out.split(s).join('[key]').split(encodeURIComponent(s)).join('[key]');
@@ -179,6 +186,11 @@ async function attempt(url, opts) {
   // The clock starts when the source is asked, not while waiting for a turn.
   const timeout = AbortSignal.timeout(opts.timeout || 15000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+  // A stalled reply can surface as a broken connection once the clock stops it. It is still a timeout.
+  try { return await exchange(url, opts, signal); } catch (e) { if (timeout.aborted && !opts.signal?.aborted && !(e instanceof SourceError)) throw new SourceError('The source did not answer in time.', 'timeout'); throw e; }
+}
+
+async function exchange(url, opts, signal) {
   const res = await (opts.publicOnly ? publicFetch : fetch)(url, {
     method: opts.method || 'GET', body: opts.body, signal, redirect: opts.redirect || 'follow',
     headers: { 'user-agent': USER_AGENT, accept: '*/*', ...(opts.headers || {}) },

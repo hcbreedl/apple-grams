@@ -14,8 +14,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
-    "fast-xml-parser": "^5.12.2",
-    "ws": "^8.23.4"
+    "fast-xml-parser": "^5.12.2"
   },
   "devDependencies": {
     "exifreader": "^4.60.1",

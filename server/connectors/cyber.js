@@ -1,6 +1,6 @@
 // Vulnerabilities, exposed machines, malware sites and ransomware claims.
 import { defineKey } from '../config.js';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
 import { cleanText, fold } from '../util.js';
@@ -70,11 +70,17 @@ const AUTH = /auth|key|unauthori[sz]ed/i;
 function abuseStatus(json, who, none) { const s = json?.query_status; if (typeof s !== 'string') throw badData(who); if (none.includes(s)) return false; if (s === 'ok') return true; throw new SourceError(AUTH.test(s) ? `${who} did not accept the abuse.ch key. Check it in Settings.` : `${who} refused the lookup: ${cleanText(s).replace(/_/g, ' ')}.`, AUTH.test(s) ? 'blocked' : 'error'); }
 export function parseURLhaus(json) { if (!abuseStatus(json, 'URLhaus', ['no_results'])) return []; if (Array.isArray(json.urls)) return json.urls; if (json.url && json.id) return [json]; throw badData('URLhaus'); }
 export function parseThreatFox(json) { if (!abuseStatus(json, 'ThreatFox', ['no_result', 'no_results'])) return []; if (!Array.isArray(json.data)) throw badData('ThreatFox'); return json.data; }
+/** ThreatFox's search matches parts of words, so "ample.com" finds "example.com". Keeps only the host asked about, or names under it. */
+export function iocIsFor(ioc, host) {
+  const text = String(ioc || '').trim().toLowerCase(); const want = String(host || '').toLowerCase().replace(/^\[|\]$/g, ''); let h = '';
+  try { h = new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(text) ? text : `http://${(text.match(/:/g) || []).length > 1 && !text.startsWith('[') ? `[${text}]` : text}`).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
+  return Boolean(want) && (h === want || h.endsWith(`.${want}`));
+}
 /** Malware addresses are shown in a form that cannot be opened by accident. */
 export const defang = (u) => cleanText(u).replace(/^http/i, 'hxxp').replace(/\./g, '[.]');
 
 // ---------- urlscan, VirusTotal ----------
-export function parseUrlscan(json) { if (!Array.isArray(json?.results)) { if (json?.message) throw new SourceError(`urlscan.io refused the search: ${cleanText(json.message)}`, 'error'); throw badData('urlscan.io'); } return { total: num(json.total), list: json.results.filter((x) => x?.task && x?.page) }; }
+export function parseUrlscan(json) { if (!Array.isArray(json?.results)) { if (json?.message) throw new SourceError(`urlscan.io refused the search: ${cleanText(json.message)}`, 'error'); throw badData('urlscan.io'); } return { total: num(json.total), days: num(json.search_date_limit_days), list: json.results.filter((x) => x?.task && x?.page) }; }
 export function parseVirusTotal(json) { if (json?.error) throw new SourceError(`VirusTotal refused the lookup: ${cleanText(json.error.message || json.error.code)}`, 'error'); const a = json?.data?.attributes, s = a?.last_analysis_stats; if (!a) throw badData('VirusTotal'); if (!s) return { ...a, checked: 0, bad: 0, unsure: 0 }; return { ...a, bad: num(s.malicious) || 0, unsure: num(s.suspicious) || 0, checked: ['malicious', 'suspicious', 'harmless', 'undetected'].reduce((n, k) => n + (num(s[k]) || 0), 0) }; }
 
 export default [
@@ -136,7 +142,7 @@ export default [
   },
   {
     id: 'ransomware', name: 'ransomware.live claims', group: 'cyber', homepage: 'https://www.ransomware.live/', hosts: ['api.ransomware.live'], timeout: 45000,
-    about: 'Has a ransomware gang claimed this organisation?', caveat: 'These are the criminals’ own claims. Some are false, old, or name the wrong company.',
+    about: 'Has a ransomware gang claimed this organisation?', caveat: 'The free service allows about one search a minute. These are the criminals’ own claims. Some are false, old, or name the wrong company.',
     accepts: ['company', 'domain', 'topic'], when: (q) => q.type !== 'topic' || hits(q, /\b(ransomware|cyberattack|ciberataque|hack|hacked|hackers|breach|breached)\b/),
     async search(q, ctx) {
       if (q.type === 'topic' && q.place?.country) { const r = await ctx.getJSON(`${RANSOM}/countryvictims/${q.place.country}`, RANSOM_FETCH); const all = parseClaims(r.json).sort((a, b) => b.found.localeCompare(a.found)); return { items: all.slice(0, 30).map((v) => claimItem(this, v, r)), total: all.length, note: `Newest claims against organisations in ${q.place.name}. Unconfirmed.` }; }
@@ -145,6 +151,7 @@ export default [
       const [a, b] = await Promise.allSettled([ctx.getJSON(`${RANSOM}/searchvictims/${encodeURIComponent(words.join(' '))}`, { ...RANSOM_FETCH, okStatuses: [404] }).then((r) => ({ r, list: r.status === 404 ? [] : parseClaims(r.json) })), ctx.getJSON(`${RANSOM}/recentvictims`, RANSOM_FETCH).then((r) => ({ r, list: parseClaims(r.json).filter(match) }))]);
       if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
       const seen = new Set(); const items = [a, b].flatMap((x) => (x.value ? x.value.list.map((v) => claimItem(this, v, x.value.r)) : [])).filter((i) => !seen.has(i.id) && seen.add(i.id));
+      complete(items, [a.status === 'rejected' && 'The full search did not work, so only the newest claims were checked.', b.status === 'rejected' && 'The list of newest claims did not load.'], a.reason || b.reason);
       return { items: items.slice(0, 40), total: items.length, note: join(a.status === 'rejected' && 'The full search did not work, so only the newest claims were checked.', b.status === 'rejected' && 'The list of newest claims did not load.', items.length ? 'Unconfirmed claims. Check the name matches the organisation you mean.' : 'No gang’s claim matches. Many attacks are never claimed in public.') };
     },
     async panel(desk, ctx) { const r = await ctx.getJSON(`${RANSOM}/recentvictims`, RANSOM_FETCH); const all = parseClaims(r.json); const mine = desk.countries?.length ? all.filter((v) => desk.countries.includes(v.country)) : []; return { items: (mine.length ? mine : all).slice(0, 15).map((v) => claimItem(this, v, r)), note: join(desk.countries?.length && !mine.length && 'No recent claim names this desk’s countries. Showing the newest worldwide.', 'The gangs’ own claims, not confirmed.') }; },
@@ -156,8 +163,9 @@ export default [
     accepts: ['domain', 'url', 'ip'],
     async search(q, ctx) {
       const auth = { 'auth-key': ctx.getKey('ABUSECH_AUTH_KEY') }; const host = q.ids.ip || q.ids.domain; const form = { method: 'POST', ttl: 1800, headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' } };
-      const [a, b] = await Promise.allSettled([ctx.getJSON(`https://urlhaus-api.abuse.ch/v1/${q.type === 'url' ? 'url' : 'host'}/`, { ...form, body: new URLSearchParams(q.type === 'url' ? { url: q.ids.url } : { host }).toString() }).then((r) => parseURLhaus(r.json).map((u) => makeItem(this, { kind: 'record', key: `urlhaus:${u.id}`, title: `Malware address reported: ${defang(u.url).slice(0, 160)}`, url: u.urlhaus_reference || 'https://urlhaus.abuse.ch/', time: u.date_added, timeKind: 'listed', severity: u.url_status === 'online' ? 'critical' : 'notice', facts: [['State', u.url_status === 'online' ? 'Still active when last checked' : u.url_status], ['Threat', cleanText(u.threat).replace(/_/g, ' ')], ['Tags', (u.tags || []).join(', ')], ['Reported by', u.reporter]] }, r))), ctx.getJSON('https://threatfox-api.abuse.ch/api/v1/', { method: 'POST', ttl: 1800, headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ query: 'search_ioc', search_term: host }) }).then((r) => parseThreatFox(r.json).map((t) => makeItem(this, { kind: 'record', key: `threatfox:${t.id}`, title: `Linked to ${t.malware_printable || t.malware || 'malware'}: ${defang(t.ioc).slice(0, 140)}`, summary: t.threat_type_desc, url: `https://threatfox.abuse.ch/ioc/${t.id}/`, time: t.first_seen, timeKind: 'observed', severity: 'warning', facts: [['Confidence', t.confidence_level == null ? null : `${t.confidence_level}%`], ['Last seen', t.last_seen], ['Reported by', t.reporter]] }, r)))]);
+      const [a, b] = await Promise.allSettled([ctx.getJSON(`https://urlhaus-api.abuse.ch/v1/${q.type === 'url' ? 'url' : 'host'}/`, { ...form, body: new URLSearchParams(q.type === 'url' ? { url: q.ids.url } : { host }).toString() }).then((r) => parseURLhaus(r.json).map((u) => makeItem(this, { kind: 'record', key: `urlhaus:${u.id}`, title: `Malware address reported: ${defang(u.url).slice(0, 160)}`, url: u.urlhaus_reference || 'https://urlhaus.abuse.ch/', time: u.date_added, timeKind: 'listed', severity: u.url_status === 'online' ? 'critical' : 'notice', facts: [['State', u.url_status === 'online' ? 'Still active when last checked' : u.url_status], ['Threat', cleanText(u.threat).replace(/_/g, ' ')], ['Tags', (u.tags || []).join(', ')], ['Reported by', u.reporter]] }, r))), ctx.getJSON('https://threatfox-api.abuse.ch/api/v1/', { method: 'POST', ttl: 1800, headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ query: 'search_ioc', search_term: host }) }).then((r) => parseThreatFox(r.json).filter((t) => iocIsFor(t.ioc, host)).map((t) => makeItem(this, { kind: 'record', key: `threatfox:${t.id}`, title: `Linked to ${t.malware_printable || t.malware || 'malware'}: ${defang(t.ioc).slice(0, 140)}`, summary: t.threat_type_desc, url: `https://threatfox.abuse.ch/ioc/${t.id}/`, time: t.first_seen, timeKind: 'observed', severity: 'warning', facts: [['Confidence', t.confidence_level == null ? null : `${t.confidence_level}%`], ['Last seen', t.last_seen], ['Reported by', t.reporter]] }, r)))]);
       if (a.status === 'rejected' && b.status === 'rejected') throw a.reason; const items = [...(a.value || []), ...(b.value || [])];
+      complete(items, [a.status === 'rejected' && `URLhaus did not answer (${a.reason.message})`, b.status === 'rejected' && `ThreatFox did not answer (${b.reason.message})`], a.reason || b.reason);
       return { items: items.slice(0, 60), total: items.length, note: join(a.status === 'rejected' && `URLhaus did not answer (${a.reason.message})`, b.status === 'rejected' && `ThreatFox did not answer (${b.reason.message})`, !items.length && 'Not reported in the lists that answered. That does not mean it is safe.') };
     },
   },
@@ -166,8 +174,8 @@ export default [
     about: 'What did this website look like and connect to, and when?', caveat: 'Shows only scans other people made public. This dashboard never submits a new scan.',
     accepts: ['domain', 'url', 'ip'],
     async search(q, ctx) {
-      const r = await ctx.getJSON(`https://urlscan.io/api/v1/search/?${new URLSearchParams({ q: q.type === 'ip' ? `ip:"${q.ids.ip}"` : `domain:${q.ids.domain}`, size: '50' })}`, { ttl: 1800, headers: { 'api-key': ctx.getKey('URLSCAN_API_KEY') } }); const { total, list } = parseUrlscan(r.json);
-      return { items: list.map((x) => makeItem(this, { kind: 'record', key: x.task.uuid || x._id, title: `Scan of ${cleanText(x.page.url).slice(0, 180)}`, summary: x.page.title, url: `https://urlscan.io/result/${encodeURIComponent(x.task.uuid || x._id)}/`, time: x.task.time, timeKind: 'captured', facts: [['Page title', x.page.title], ['Server address', x.page.ip], ['Hosted in', x.page.country ? countryByCode(x.page.country)?.name || x.page.country : null], ['Host', x.page.asnname]] }, r)), total, note: join(!list.length && 'Nobody has made a public scan of this.', q.type === 'url' && 'Shows scans of the whole website, not only this page.', total > list.length && `Showing ${list.length} of ${total.toLocaleString('en-US')}.`) };
+      const r = await ctx.getJSON(`https://urlscan.io/api/v1/search/?${new URLSearchParams({ q: q.type === 'ip' ? `page.ip:"${q.ids.ip}"` : `page.domain:${q.ids.domain} OR task.domain:${q.ids.domain}`, size: '50' })}`, { ttl: 1800, headers: { 'api-key': ctx.getKey('URLSCAN_API_KEY') } }); const { total, days, list } = parseUrlscan(r.json);
+      return { items: list.map((x) => makeItem(this, { kind: 'record', key: x.task.uuid || x._id, title: `Scan of ${cleanText(x.page.url).slice(0, 180)}`, summary: x.page.title, url: `https://urlscan.io/result/${encodeURIComponent(x.task.uuid || x._id)}/`, time: x.task.time, timeKind: 'captured', facts: [['Page title', x.page.title], ['Server address', x.page.ip], ['Hosted in', x.page.country ? countryByCode(x.page.country)?.name || x.page.country : null], ['Host', x.page.asnname]] }, r)), total, note: join(!list.length && (days ? `No public scan of this was found in the last ${days} days.` : 'No public scan of this was found.'), days && list.length && `Only the last ${days} days were searched.`, q.type === 'url' && 'Shows scans of the whole website, not only this page.', total > list.length && `Showing ${list.length} of ${total.toLocaleString('en-US')}.`) };
     },
   },
   {

@@ -3,6 +3,7 @@ import { makeItem } from '../item.js';
 import { HOST_PACING, SourceError } from '../fetcher.js';
 import { cleanText, fold, haversineKm, inBbox } from '../util.js';
 import { byNewest, joinNotes, settle } from './news.js';
+import { complete } from '../fetcher.js';
 
 HOST_PACING['opendata.adsb.fi'] = 1100; // 1 request a second, and refused requests count
 HOST_PACING['api.adsb.lol'] = 2000; // 500 requests a day without a key
@@ -85,8 +86,9 @@ export function aircraftKey(ids = {}) {
   if (/^[A-Z]{2,7}\d{1,4}$/.test(n) && n.length <= 8) return { by: 'callsign', value: n };
   return null;
 }
-const orEmpty = (e) => { if (e.status === 404) return { rows: [], r: {} }; throw e; };
-const fromNet = (url, ttl, ctx) => ctx.getJSON(url, { ttl, retries: 0, timeout: 12000, staleFor: 120, signal: ctx.signal }).then((r) => ({ rows: parseAircraft(r.json), r })).catch(orEmpty);
+// A look-up of one aircraft may answer 404 in the service's own data format. Any other 404 means the address has moved.
+const orEmpty = (e) => { if (e.status === 404 && /^\s*[{[]/.test(e.detail || '')) return { rows: [], r: {} }; throw e; };
+const fromNet = (url, ttl, ctx, orElse = (e) => { throw e; }) => ctx.getJSON(url, { ttl, retries: 0, timeout: 12000, staleFor: 120, signal: ctx.signal }).then((r) => ({ rows: parseAircraft(r.json), r })).catch(orElse);
 let fiDown = 0;
 /** One map circle or one list, from adsb.fi, or from adsb.lol when adsb.fi does not answer. */
 async function fiThenLol(fiPath, lolPath, ttl, ctx) {
@@ -119,11 +121,12 @@ const aircraft = {
     if (!k) throw new SourceError('Enter a registration such as N123AB, a flight callsign such as AAL123, or a six-character transponder code.', 'bad-input');
     const v = encodeURIComponent(k.value);
     const { ok, failed } = await settle([
-      { label: 'adsb.fi', run: () => fromNet(`${FI}/v2/${{ hex: 'hex', reg: 'registration', callsign: 'callsign' }[k.by]}/${v}`, 20, ctx) },
-      { label: 'adsb.lol', run: () => fromNet(`${LOL}/${k.by}/${v}`, 60, ctx) },
+      { label: 'adsb.fi', run: () => fromNet(`${FI}/v2/${{ hex: 'hex', reg: 'registration', callsign: 'callsign' }[k.by]}/${v}`, 20, ctx, orEmpty) },
+      { label: 'adsb.lol', run: () => fromNet(`${LOL}/${k.by}/${v}`, 60, ctx, orEmpty) },
     ]);
     const plain = (s) => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); const asked = (a) => plain({ hex: a.hex, reg: a.reg, callsign: a.callsign }[k.by]) === plain(k.value);
     const items = mergeAircraft(ok.map((o) => ({ from: o.label, ...o.value, rows: o.value.rows.filter(asked) }))).map(({ a, r, from }) => makeItem(aircraft, aircraftFields(a, from), r));
+    complete(items, failed.map((f) => `${f.label} did not answer: ${f.error.message}`), failed[0]?.error);
     return { items, note: joinNotes(failed.length && `${failed[0].label} did not answer: ${failed[0].error.message}`, !items.length && `Not being received now. It may be on the ground, out of range or not broadcasting. ${NOT_EVIDENCE}`, !items.length && k.by === 'callsign' && 'Callsigns use the airline’s three-letter code, so flight AA123 is AAL123.', items.length && credit) };
   },
   layerTitle: 'Aircraft now',
@@ -168,12 +171,14 @@ const register = {
   id: 'adsbdb', name: 'Aircraft register (adsbdb)', group: 'air',
   about: 'Who an aircraft is registered to, and the usual route of a flight number.',
   caveat: 'Kept by volunteers, so owners can be out of date. Routes are the usual ones, not proof of where a flight went today.',
-  homepage: 'https://www.adsbdb.com/', hosts: ['api.adsbdb.com'], accepts: ['aircraft'], emptyOn404: true,
+  homepage: 'https://www.adsbdb.com/', hosts: ['api.adsbdb.com'], accepts: ['aircraft'],
   async search(q, ctx) {
     const k = aircraftKey(q.ids?.hex || q.ids?.reg || q.ids?.callsign ? q.ids : { name: q.ids?.name || q.text });
     if (!k) throw new SourceError('Enter a registration such as N123AB, a flight callsign such as AAL123, or a six-character transponder code.', 'bad-input');
-    const r = await ctx.getJSON(`https://api.adsbdb.com/v0/${k.by === 'callsign' ? 'callsign' : 'aircraft'}/${encodeURIComponent(k.value)}`, { ttl: 86400, signal: ctx.signal });
-    const { aircraft: a, route } = parseAdsbdb(r.json); const items = [];
+    const r = await ctx.getJSON(`https://api.adsbdb.com/v0/${k.by === 'callsign' ? 'callsign' : 'aircraft'}/${encodeURIComponent(k.value)}`, { ttl: 86400, signal: ctx.signal, okStatuses: [404] });
+    // Its "not found" is {"response":"unknown …"}. Anything else at 404 is not an answer.
+    if (r.status === 404 && !/^unknown /i.test(r.json?.response || '')) throw new SourceError('Not found at the source (HTTP 404). Its address may have changed.', 'not-found');
+    const { aircraft: a, route } = r.status === 404 ? {} : parseAdsbdb(r.json); const items = [];
     if (a) items.push(makeItem(register, { kind: 'record', title: [a.registration, a.manufacturer, a.type].filter(Boolean).join(' · '), key: `a:${a.mode_s || k.value}`, url: null, facts: [['Registration', a.registration], ['Registered to', a.registered_owner], ['Registered in', a.registered_owner_country_name], ['Maker', a.manufacturer], ['Type', a.type], ['Type code', a.icao_type], ['Transponder code', a.mode_s]], links: a.registration ? [{ label: 'Photos (JetPhotos)', url: `https://www.jetphotos.com/registration/${encodeURIComponent(a.registration)}` }] : [] }, r));
     if (route) items.push(makeItem(register, { kind: 'record', title: `${route.callsign}: usual route`, key: `r:${route.callsign}`, url: null, facts: [['Airline', route.airline?.name], ['From', airport(route.origin)], ['Via', airport(route.midpoint)], ['To', airport(route.destination)]], caution: 'This is the usual route for the flight number. Today’s flight may differ.' }, r));
     return { items, note: items.length ? null : 'Not in this register. It is incomplete, above all for military and Cuban aircraft.' };
@@ -189,6 +194,8 @@ export function parseTfrList(json) {
     const m = String(t.mod_abs_time || '').match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/); // UTC, checked against the FAA's own detail file
     by.set(t.notam_id, { id: t.notam_id, state: t.state || null, type: t.type || null, facility: t.facility || null, text: cleanText(t.description).replace(/^,\s*/, ''), changed: m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00Z` : null });
   }
+  // Some restrictions are permanent, so a list with none in it was not read properly.
+  if (!by.size) throw new SourceError('The FAA’s list of flight restrictions came back empty, which is not believable.', 'bad-data');
   return [...by.values()];
 }
 /** NOTAM number to the box around its shapes. The key looks like "6/9306-1-FDC-F" and one notice can have several shapes. */

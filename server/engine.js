@@ -42,7 +42,6 @@ export async function run(connector, method, arg, signal) {
     if (!known || e.kind === 'bad-data') forget(ctx.keys);
     const kind = known ? e.kind : 'error';
     const message = known ? redact(e.message) : 'This source’s reply could not be read. Its format may have changed.';
-    if (kind === 'not-found' && connector.emptyOn404) { recordHealth(connector.id, true, { latencyMs: Date.now() - started, count: 0 }); return { ...base, state: 'empty', items: [], ms: Date.now() - started }; }
     if (kind !== 'bad-input') recordHealth(connector.id, false, { error: message, kind });
     return { ...base, state: 'failed', kind, error: message, items: [], ms: Date.now() - started };
   }

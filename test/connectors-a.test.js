@@ -209,7 +209,7 @@ test('Aircraft register: known, unknown and broken', () => {
 test('FAA restrictions: UTC change time, repeats dropped, shapes joined', async () => {
   const rows = A.parseTfrList(json('a-faa-tfr-list.json')); assert.equal(rows.filter((x) => x.id === '6/2793').length, 1); assert.equal(rows[0].changed, '2026-12-11T21:51:00Z');
   const shapes = A.parseTfrShapes(json('a-faa-tfr-shapes.json')); assert.deepEqual(shapes.get('6/2793'), [-80.6, 26.2, -79.4, 27.2]); assert.equal(shapes.has('6/2789'), false);
-  assert.throws(() => A.parseTfrList({ error: 1 }), bad('bad-data')); assert.throws(() => A.parseTfrShapes({}), bad('bad-data')); assert.deepEqual(A.parseTfrList([]), []); assert.equal(A.parseTfrList([{ notam_id: '6/1' }])[0].changed, null);
+  assert.throws(() => A.parseTfrList({ error: 1 }), bad('bad-data')); assert.throws(() => A.parseTfrShapes({}), bad('bad-data')); assert.throws(() => A.parseTfrList([]), bad('bad-data')); assert.equal(A.parseTfrList([{ notam_id: '6/1' }])[0].changed, null);
   const c = byId(A, 'faa-tfr'); const r = await c.panel(CUBA, fakeCtx((u) => json(/geoserver/.test(u) ? 'a-faa-tfr-shapes.json' : 'a-faa-tfr-list.json'))); assert.equal(r.items.length, 1); assert.equal(r.items[0].approx, 'Centre of the restricted area'); assert.equal(r.items[0].url, 'https://tfr.faa.gov/tfr3/?page=detail_6_2793'); assert.match(r.note, /1 of 5 current restrictions/);
   const half = await c.panel(CUBA, fakeCtx((u) => (/geoserver/.test(u) ? fail() : json('a-faa-tfr-list.json')))); assert.equal(half.items.length, 5); assert.match(half.note, /map shapes did not load/); await assert.rejects(c.panel(CUBA, fakeCtx((u) => (/geoserver/.test(u) ? json('a-faa-tfr-shapes.json') : fail()))), bad());
 });

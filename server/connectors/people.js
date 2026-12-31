@@ -1,5 +1,6 @@
 // Public figures: the offices they hold or held. Family, home address and phone details are never requested or shown.
 import { HOST_PACING, SourceError } from '../fetcher.js';
+import { contactHeaders } from './news.js';
 import { makeItem } from '../item.js';
 import { fmtDate, loadList, nameScore, nameTokens, wordLikeness } from './sanctions.js';
 
@@ -38,7 +39,7 @@ export function personItem(e, name, labels, c, meta) {
 }
 /** Public figures only: a person counts when an office is on record or an encyclopedia article exists. */
 export const isPublicFigure = (e) => isHuman(e) && (claims(e, 'P39').length > 0 || Object.keys(e.sitelinks || {}).some((k) => /wiki$/.test(k) && !/^(commons|species|data)/.test(k)));
-const ask = async (ctx, params, ttl = 21600) => { const r = await ctx.getJSON(WD + new URLSearchParams({ format: 'json', maxlag: '5', ...params }), { ttl, maxBytes: 30_000_000 }); if (r.json?.error) throw new SourceError(r.json.error.code === 'maxlag' ? 'Wikidata is busy. Try again in a minute.' : 'Wikidata refused the request.', r.json.error.code === 'maxlag' ? 'rate-limited' : 'error'); return r; };
+const ask = async (ctx, params, ttl = 21600) => { const r = await ctx.getJSON(WD + new URLSearchParams({ format: 'json', ...params }), { ttl, maxBytes: 30_000_000, headers: contactHeaders(ctx) }); if (r.json?.error) throw new SourceError(r.json.error.code === 'maxlag' ? 'Wikidata is busy. Try again in a minute.' : 'Wikidata refused the request.', r.json.error.code === 'maxlag' ? 'rate-limited' : 'error'); return r; };
 const wikidata = {
   id: 'wikidata', name: 'Wikidata public figures', group: 'people', about: 'Who is this public figure, and which offices do they hold or have they held?',
   caveat: 'Edited by volunteers. Recent changes of office can be missing or wrong.', homepage: 'https://www.wikidata.org', hosts: ['www.wikidata.org'], accepts: ['person'],

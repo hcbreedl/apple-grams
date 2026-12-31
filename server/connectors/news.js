@@ -1,7 +1,7 @@
 // News search, fact-checks and background reading.
 import { defineKey } from '../config.js';
 import { makeItem } from '../item.js';
-import { HOST_PACING, SourceError, USER_AGENT } from '../fetcher.js';
+import { HOST_PACING, SourceError, USER_AGENT, complete } from '../fetcher.js';
 import { cleanText, domainOf, fold, toISO } from '../util.js';
 import { tokens, wordsOf } from '../analyze.js';
 import { outletFor } from '../outlets.js';
@@ -19,7 +19,7 @@ HOST_PACING['es.wikipedia.org'] = 1000;
 
 defineKey('GUARDIAN_API_KEY', { label: 'The Guardian', signup: 'https://open-platform.theguardian.com/access/', gives: 'Full search of Guardian reporting.' });
 defineKey('GOOGLE_FACTCHECK_KEY', { label: 'Google Fact Check Tools', signup: 'https://console.cloud.google.com/apis/library/factchecktools.googleapis.com', gives: 'Published fact-checks from many countries, with their ratings.' });
-defineKey('APP_CONTACT', { label: 'Contact address for ship and Wikipedia sources', signup: 'https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy', gives: 'Sent with each request to Open Waters and Wikipedia so they can reach you about a problem. Use an email or web address you do not mind sharing. Open Waters refuses requests without one from 1 February 2027. Wikipedia works without it.', notSecret: true });
+defineKey('APP_CONTACT', { label: 'Contact address for ship and Wikipedia sources', signup: 'https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy', gives: 'Sent with each request to Open Waters and Wikipedia so they can reach you about a problem. Use an email or web address you do not mind sharing. Open Waters refuses requests without one from 1 February 2027. Wikipedia and Wikidata allow far fewer searches without one.', notSecret: true });
 
 // ---------- shared by the news, social, air, sea and conflict files ----------
 /** Runs jobs side by side. Throws only when every one failed; otherwise reports what failed. */
@@ -247,6 +247,7 @@ const deskFeeds = {
       if (!e.title || (e.publishedAt && Date.parse(e.publishedAt) < cutoff)) continue;
       if (feedMatch(`${e.title} ${e.summary}`, wordings, feed.focused ? local : [])) items.push(feedItem(deskFeeds, feed, e, r));
     }
+    if (failed.length > feeds.length / 4) complete(items, feedsNote(feeds.length, failed), failed[0]?.error);
     return { items: dedupe(items).sort(byNewest).slice(0, 200), note: feedsNote(feeds.length, failed) };
   },
   panelTitle: 'Latest from this desk’s newsrooms', panelTtl: 300,

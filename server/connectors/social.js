@@ -1,7 +1,7 @@
 // Public posts. Leads, not evidence.
 import { defineKey } from '../config.js';
 import { deskFirst, makeItem } from '../item.js';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { cleanText, sinceISO } from '../util.js';
 import { tokens } from '../analyze.js';
 import { countryByCode } from '../places.js';
@@ -188,6 +188,7 @@ const telegram = {
     const { ok, failed } = await settle(channels.map((c) => ({ label: c.name, c, w: pick(c), run: async () => { const r = await ctx.getText(`https://t.me/s/${c.handle}?q=${encodeURIComponent(pick(c).or || channelQuery(c, pick(c).text))}`, { ttl: 180, timeout: 12000, retries: 0, signal: ctx.signal }); return { r, ...parseTelegram(r.text) }; } })));
     const cutoff = Date.now() - q.spanHours * 3600e3;
     const items = ok.flatMap(({ c, w, value: v }) => v.posts.filter((p) => p.text && !(p.time && Date.parse(p.time) < cutoff) && feedMatch(p.text, c.lang === null ? words : [w], localWords(c))).map((p) => telegramItem(c, p, v.r)));
+    complete(items, failed.map((x) => `No reply from ${x.label}.`), failed[0]?.error);
     return { items: dedupe(items).sort(byNewest), note: joinNotes(`Searched ${ok.length} ${ok.length === 1 ? 'channel' : 'channels'}.`, failed.length && `No reply from ${failed.map((f) => f.label).join(', ')}.`, skipped.length && `${skipped.map((c) => c.name).join(', ')} post in ${[...new Set(skipped.map((c) => LANGUAGES[c.lang]))].join(' and ')}, so these words cannot find them. Their latest posts are on the board.`) };
   },
   panelTitle: 'Telegram channels', panelTtl: 300,
@@ -196,6 +197,7 @@ const telegram = {
     const { ok, failed } = await settle(channels.map((c) => ({ label: c.name, c, run: async () => { const r = await ctx.getText(`https://t.me/s/${c.handle}`, { ttl: 240, timeout: 12000, retries: 0, signal: ctx.signal }); return { r, ...parseTelegram(r.text) }; } })));
     const items = ok.flatMap(({ c, value: v }) => v.posts.map((p) => telegramItem(c, p, v.r)));
     const { items: sorted, note } = deskFirst(dedupe(items).sort(byNewest), desk);
+    complete(sorted, failed.map((f) => `No reply from ${f.label}.`), failed[0]?.error);
     return { items: sorted.slice(0, 60), note: joinNotes(note, `Latest posts from ${ok.map((o) => o.c.name).join(', ')}.`, failed.length && `No reply from ${failed.map((f) => f.label).join(', ')}.`) };
   },
 };

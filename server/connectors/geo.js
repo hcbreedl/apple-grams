@@ -143,7 +143,7 @@ export function parsePlaces(json) {
     };
   });
 }
-const NOMINATIM = 'https://nominatim.openstreetmap.org';
+const NOMINATIM = process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org'; // its usage policy asks that it can be swapped
 const KEEP = { ttl: 30 * 86400, persist: true, staleFor: 365 * 86400, timeout: 12000 };
 async function lookup(text, signal) {
   const query = cleanText(text).slice(0, 200); if (!query) return { places: [], r: {} };

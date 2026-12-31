@@ -1,7 +1,7 @@
 // Humanitarian reports, conflict history and Ukraine's air-raid alerts.
 import { defineKey } from '../config.js';
 import { makeItem } from '../item.js';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { cleanText, fold, inBbox } from '../util.js';
 import { countryByCode } from '../places.js';
 import { ageText } from './air.js';
@@ -65,18 +65,22 @@ const ucdp = {
   homepage: 'https://ucdp.uu.se/', hosts: ['ucdpapi.pcr.uu.se'], keys: ['UCDP_TOKEN'], accepts: ['place'], when: (q) => Boolean(GW[q.place?.country]), timeout: 60000,
   async search(q, ctx) {
     const cc = q.place.country; const country = countryByCode(cc); const now = new Date(); const yy = now.getUTCFullYear() - 2000;
-    const page = async (version, extra = '') => { const r = await ctx.getJSON(`https://ucdpapi.pcr.uu.se/api/gedevents/${version}?pagesize=1000&page=0&Country=${GW[cc]}${extra}`, { ttl: 86400 * 3, persist: true, timeout: 20000, headers: { 'x-ucdp-access-token': ctx.getKey('UCDP_TOKEN') }, signal: ctx.signal }); return { r, version, rows: parseUcdp(r.json, version.includes('.0.')), more: Number(r.json.TotalPages) > 1 }; };
+    const page = async (version, extra = '', n = 0) => { const r = await ctx.getJSON(`https://ucdpapi.pcr.uu.se/api/gedevents/${version}?pagesize=1000&page=${n}&Country=${GW[cc]}${extra}`, { ttl: 86400 * 3, persist: true, timeout: 20000, headers: { 'x-ucdp-access-token': ctx.getKey('UCDP_TOKEN') }, signal: ctx.signal }); const pages = Number(r.json?.TotalPages) || 1; let rows = parseUcdp(r.json, version.includes('.0.'));
+      // Replies stop at 1,000 rows in no promised order, so the far end is read too: the newest events must not be the ones left out.
+      if (n === 0 && pages > 1) rows = rows.concat((await page(version, extra, pages - 1)).rows);
+      return { r, version, rows, more: pages > 2 }; };
     const missing = (e) => { if ([400, 404].includes(e.status)) return null; throw e; }; const since = `&StartDate=${now.getUTCFullYear() - 3}-01-01`;
     // Version 26.1 holds the years up to 2025. Every month after that comes from the monthly releases.
-    const yearly = await settle([{ label: 'The yearly data', run: async () => (await page(`${yy}.1`, since).catch(missing)) || page(`${yy - 1}.1`, since) }]).catch((e) => ({ ok: [], failed: [{ label: 'The yearly data', error: e }] }));
+    const yearly = await settle([{ label: 'The yearly data', run: async () => { const newer = await page(`${yy}.1`, since).catch(missing); return newer?.rows.length ? newer : page(`${yy - 1}.1`, since); } }]).catch((e) => ({ ok: [], failed: [{ label: 'The yearly data', error: e }] }));
     const from = yearly.ok[0]?.value.version === `${yy}.1` ? yy : yy - 1; const months = ucdpMonths(now, 24).filter((v) => Number(v.split('.')[0]) >= from);
     const monthly = await settle(months.map((v) => ({ label: monthLabel(v), v, run: () => page(v).catch(missing) }))).catch((e) => ({ ok: [], failed: [{ label: 'The monthly data', error: e }] }));
     const failed = [...yearly.failed, ...monthly.failed]; const absent = monthly.ok.filter((o) => !o.value).map((o) => monthLabel(o.v)).reverse();
     const got = [...yearly.ok, ...monthly.ok].map((o) => o.value).filter(Boolean); if (!got.length) throw failed[0]?.error || new SourceError('UCDP has not published data for these versions yet.', 'not-found');
     const mine = (r) => { const a = fold(r.country); return [country.name, ...(country.aka || [])].some((n) => a.startsWith(fold(n)) || fold(n) === a) || (r.item.lat != null && country.bbox && inBbox(Number(r.item.lat), Number(r.item.lon), country.bbox)); };
-    const rows = got.flatMap((g) => g.rows.filter(mine).map((x) => ({ ...x, r: g.r }))); const wrong = got.reduce((n, g) => n + g.rows.length, 0) - rows.length;
+    const kept = got.flatMap((g) => g.rows.filter(mine).map((x) => ({ ...x, r: g.r }))); const wrong = got.reduce((n, g) => n + g.rows.length, 0) - kept.length; const rows = [...new Map(kept.map((x) => [x.item.key, x])).values()];
     if (wrong > rows.length) throw new SourceError('UCDP did not limit its reply to this country, so the figures cannot be trusted.', 'bad-data');
     const items = dedupe(rows.map((x) => makeItem(ucdp, x.item, x.r))).sort(byNewest); const deaths = rows.reduce((n, x) => n + (x.best || 0), 0); const newest = rows.map((x) => x.start).filter(Boolean).sort().at(-1);
+    complete(items, failed.map((x) => `${x.label} failed: ${x.error.message}`), failed[0]?.error);
     return { items: items.slice(0, 200), total: items.length, note: joinNotes(items.length ? `${items.length.toLocaleString('en-US')} events since ${now.getUTCFullYear() - 3} with about ${deaths.toLocaleString('en-US')} deaths. Newest event: ${newest}.` : `No events of organised violence are recorded here since ${now.getUTCFullYear() - 3}. Recent weeks are not covered.`, got.some((g) => g.more) && 'There are more events than could be loaded, so these totals are too low.', wrong > 0 && `${wrong} rows for other places were left out.`, absent.length && `Not published yet, so not counted: ${absent.join(', ')}.`, failed.length && `Not loaded: ${failed.map((f) => f.label.replace(/^The/, 'the')).join(', ')}.`) };
   },
 };

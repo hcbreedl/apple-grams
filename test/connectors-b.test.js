@@ -201,7 +201,7 @@ test('Federal Register: publication, effective and signing dates stay apart', as
 });
 test('Federal Register: one part down is said, both down is a failure, nothing found is empty', async () => {
   const c = con['federal-register']; routes = [['public-inspection-documents', 'x', 503], ['documents.json', { count: 0 }]];
-  const part = await run(c, 'search', ask('topic', 'zzqx')); assert.equal(part.state, 'empty'); assert.match(part.note, /pre-publication desk could not be loaded/);
+  const part = await run(c, 'search', ask('topic', 'zzqx')); assert.equal(part.state, 'failed'); assert.match(part.error, /pre-publication desk could not be loaded.*found nothing/);
   routes = [['federalregister.gov', { oops: true }]]; assert.equal((await run(c, 'search', ask('topic', 'other subject'))).state, 'failed');
 });
 test('White House and War Department feeds are filtered by the question', async () => {
@@ -267,7 +267,8 @@ test('GLEIF: legal entity by number, parents, lapsed records', async () => {
   routes = [[`${id}/direct-parent`, { data: rec('X', 'Parent SA') }], [`${id}/ultimate-parent`, 'x', 404], [`lei-records/${id}`, { data: rec(id, 'Example Shipping SA', 'LAPSED') }], ['lei-records?', { data: [rec('A', 'Example Shipping Panama SA'), rec('B', 'Example Shipping SA')], meta: { pagination: { total: 2 } } }]];
   const one = await run(con.gleif, 'search', ask('lei', id, { ids: { lei: id } })); assert.match(fact(one.items[0], 'Direct parent'), /Parent SA/); assert.equal(fact(one.items[0], 'Ultimate parent'), 'None reported'); assert.match(one.items[0].caution, /does not mean the company closed/);
   const many = await run(con.gleif, 'search', ask('company', 'Example Shipping SA')); assert.equal(many.items[0].title, 'Possible match: Example Shipping SA'); assert.ok(many.items[0].score < 1);
-  routes = [['gleif', 'x', 404]]; assert.match((await run(con.gleif, 'search', ask('lei', 'Z', { ids: { lei: 'ZZZZZZZZZZZZZZZZZZ00' } }))).note, /No entity/);
+  routes = [['gleif', { errors: [{ status: '404', title: 'Resource not found.' }] }, 404]]; assert.match((await run(con.gleif, 'search', ask('lei', 'Z', { ids: { lei: 'ZZZZZZZZZZZZZZZZZZ00' } }))).note, /No entity/);
+  routes = [['gleif', '<html>gone</html>', 404]]; assert.equal((await run(con.gleif, 'search', ask('lei', 'Y', { ids: { lei: 'YYYYYYYYYYYYYYYYYY00' } }))).state, 'failed'); // a moved address is not an answer
 });
 test('USAspending flags a different recipient name', async () => {
   const a = { 'Award ID': 'W1', 'Recipient Name': 'ACME ROCKETS INC.', 'Award Amount': 1234567.8, 'Awarding Agency': 'Department of Defense', 'Awarding Sub Agency': 'Department of the Army', 'Start Date': '2026-01-01', 'End Date': '2027-01-01', 'Base Obligation Date': '2026-01-02', generated_internal_id: 'CONT_AWD_W1' };

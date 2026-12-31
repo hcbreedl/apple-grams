@@ -1,6 +1,6 @@
 // Who runs a website, address or network, and how it is set up. Nothing here contacts the site itself.
 import net from 'node:net';
-import { HOST_PACING, SourceError } from '../fetcher.js';
+import { HOST_PACING, SourceError, complete } from '../fetcher.js';
 import { makeItem } from '../item.js';
 import { countryByCode } from '../places.js';
 import { cleanText } from '../util.js';
@@ -38,7 +38,8 @@ export function parseRDAP(json) {
   if (!json || (!json.objectClassName && !json.ldhName && !json.handle && !Array.isArray(json.entities))) throw badData('The registry');
   const when = (a) => (json.events || []).find((e) => e.eventAction === a)?.eventDate || null; const all = []; const walk = (list) => { for (const e of list || []) { all.push(e); walk(e.entities); } }; walk(json.entities);
   const card = (e, f) => cleanText((e.vcardArray?.[1] || []).find((x) => x[0] === f)?.[3]); const named = (role) => all.filter((e) => (e.roles || []).includes(role)).sort((a, b) => (card(b, 'kind') === 'org') - (card(a, 'kind') === 'org')).map((e) => card(e, 'org') || card(e, 'fn')).filter(Boolean);
-  const owner = named('registrant');
+  // RIPE lists the handles that may edit a record as registrants too; those are not who holds the address.
+  const owner = all.filter((e) => (e.roles || []).includes('registrant') && !/^(mnt|maint)-|-(mnt|maint)$|-mnt-/i.test(card(e, 'org') || card(e, 'fn') || e.handle || '')).sort((a, b) => (card(b, 'kind') === 'org') - (card(a, 'kind') === 'org')).map((e) => card(e, 'org') || card(e, 'fn')).filter(Boolean);
   return { name: json.ldhName || json.name || json.handle, title: json.name, handle: json.handle, start: json.startAddress, end: json.endAddress, country: json.country, registered: when('registration'), expires: when('expiration'), changed: when('last changed'), registrar: named('registrar')[0] || null, owner: owner.find((o) => !HIDDEN.test(o)) || null, hidden: owner.some((o) => HIDDEN.test(o)), servers: (json.nameservers || []).map((n) => String(n.ldhName || '').toLowerCase()).filter(Boolean), status: json.status || [], signed: json.secureDNS?.delegationSigned };
 }
 const age = (days) => (days < 60 ? `${days} days` : days < 730 ? `${Math.floor(days / 30.44)} months` : `${Math.floor(days / 365.25)} years`);
@@ -118,6 +119,7 @@ export default [
       if (!good.length) throw got[0].reason; if (good.some((g) => g.value.list === null)) return { items: [], note: `${d} does not exist in DNS right now. It is not registered, was switched off, or is mistyped.` };
       const bad = types.filter((_, i) => got[i].status === 'rejected');
       const items = types.flatMap((t, i) => { const v = got[i].value; return v?.list?.length ? [makeItem(this, { kind: 'infra', key: `${d}:${t}`, title: `${RECORDS[t][1]}: ${listed(v.list.map((x) => (t === 'MX' ? x.data.replace(/^\d+ /, '') : x.data).replace(/\.$/, '')), t === 'TXT' ? 3 : 6)}`, url: `https://dns.google/query?name=${encodeURIComponent(d)}&rr_type=${t}`, time: v.r.fetchedAt, timeKind: 'observed', facts: v.list.slice(0, 25).map((x, n) => [`${t} ${n + 1}`, x.data]) }, v.r)] : []; });
+      complete(items, bad.length && `No answer for: ${bad.join(', ')}.`, got.find((g) => g.reason)?.reason);
       return { items, note: join(!items.length && 'The name exists but has none of the usual records.', bad.length && `No answer for: ${bad.join(', ')} (${got[types.indexOf(bad[0])].reason.message})`) };
     },
   },
@@ -131,7 +133,7 @@ export default [
       const d = a.value.d, s = b.value?.d || {}; if (asn ? d.announced == null && !d.holder : !Array.isArray(d.asns)) throw badData('RIPEstat'); const at = utc(d.query_time || d.query_endtime || s.query_time); const failed = b.status === 'rejected' && (asn ? `Routing details did not load (${b.reason.message})` : `The machine’s name did not load (${b.reason.message})`);
       const old = at && Date.now() - Date.parse(at) > DAY && `RIPEstat’s data is from ${shortDate(Date.parse(at))}, so it may be out of date.`;
       const item = asn ? makeItem(this, { kind: 'infra', key: res, title: `${res}, ${d.holder || 'no name given'}: ${d.announced === false ? 'not visible on the internet' : 'visible on the internet'}`, url: `https://stat.ripe.net/${res}`, time: at, timeKind: 'observed', severity: d.announced === false ? 'warning' : 'info', facts: [['Seen by (IPv4)', seenBy(s.visibility?.v4)], ['Seen by (IPv6)', seenBy(s.visibility?.v6)], ['Address blocks announced (IPv4)', s.announced_space?.v4?.prefixes], ['Addresses announced (IPv4)', s.announced_space?.v4?.ips?.toLocaleString?.('en-US')], ['Neighbour networks', s.observed_neighbours], ['First seen', s.first_seen?.time?.slice(0, 10)]] }, a.value.r)
-        : makeItem(this, { kind: 'infra', key: res, title: d.asns.length ? `${res} belongs to ${listed(d.asns.map((x) => `AS${x.asn}${x.holder ? ` (${x.holder})` : ''}`), 3)}` : `${res} is not announced on the internet right now`, url: `https://stat.ripe.net/${encodeURIComponent(res)}`, time: at, timeKind: 'observed', severity: d.asns.length ? 'info' : 'notice', facts: [['Announced block', d.asns.length ? d.resource : null], ['Machine name (reverse DNS)', listed(s.result, 5)], ['Address family block', d.block?.desc || d.block?.name]] }, a.value.r);
+        : makeItem(this, { kind: 'infra', key: res, title: d.asns.length ? `${res} belongs to ${listed(d.asns.map((x) => `AS${x.asn}${x.holder ? ` (${x.holder})` : ''}`), 3)}` : `${res} is not announced on the internet right now`, url: `https://stat.ripe.net/${encodeURIComponent(res)}`, time: at, timeKind: 'observed', severity: d.asns.length ? 'info' : 'notice', facts: [['Announced block', d.asns.length ? d.resource : null], ['Machine name (reverse DNS)', listed([].concat(s.result || []), 5)], ['Address family block', d.block?.desc || d.block?.name]] }, a.value.r);
       return { items: [item], note: join(failed, old, 'Source: RIPE NCC.') };
     },
   },
