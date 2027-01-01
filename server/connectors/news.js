@@ -343,7 +343,7 @@ const wikiText = (s) => cleanText(s.replace(/<!--[\s\S]*?-->/g, '').replace(/<re
 /** Reads one day of the portal: bold lines are categories, bullets nest, and a bullet with web links is an event. */
 export function parseCurrentEvents(wikitext) {
   const out = []; let category = null; let trail = [];
-  for (const line of String(wikitext || '').replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
+  for (const line of String(wikitext || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
     const head = line.match(/^\s*(?:'''(.+?)'''|;\s*(.+?))\s*:?\s*$/);
     if (head) { category = wikiText(head[1] || head[2]); trail = []; continue; }
     const b = line.match(/^(\*+)\s*(.+)$/); if (!b) continue;

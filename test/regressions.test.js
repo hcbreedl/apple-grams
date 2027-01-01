@@ -103,13 +103,19 @@ test('a word of the question that no report contains is named', () => {
   assert.deepEqual(analyze([art('Raúl Castro, condenado en Florida', 1)], 'Raúl Castro convicted').absent, []); assert.deepEqual(analyze([], 'Raúl Castro convicted').absent, []);
   assert.equal(analyze([art('Clip shared as LA earthquake footage is from Taiwan', 1)], 'Los Angeles earthquake video Taipei fact check').stories[0].offTopic, false);
 });
-test('a second start opens the first copy instead of sharing its files', async () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-two-')); const start = (port) => { const p = spawn(process.execPath, ['server/index.js'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, DESK_DATA_DIR: data, DESK_CONNECTORS_DIR: path.resolve(import.meta.dirname, '../dev/mock/connectors'), PORT: String(port), NO_OPEN: '1' } }); p.text = ''; p.stdout.on('data', (d) => { p.text += d; }); return p; };
+test('a second start opens the first copy instead of sharing its files', async (t) => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-two-')); const start = (port) => { const p = spawn(process.execPath, ['server/index.js'], { cwd: path.resolve(import.meta.dirname, '..'), env: { ...process.env, DESK_DATA_DIR: data, DESK_CONNECTORS_DIR: path.resolve(import.meta.dirname, '../dev/mock/connectors'), PORT: String(port), NO_OPEN: '1' } }); p.text = ''; p.stdout.on('data', (d) => { p.text += d; }); copies.push(p); return p; };
   const said = async (p, re) => { for (let i = 0; i < 100 && !re.test(p.text); i += 1) await new Promise((r) => { setTimeout(r, 100); }); assert.match(p.text, re); };
   const other = http.createServer((q, r) => r.end('another program')); await new Promise((r) => { other.listen(0, '127.0.0.1', r); }); const { port } = other.address();
+  const copies = []; t.after(() => { for (const p of copies) p.kill(); other.close(); }); // a failed check must not leave the run hanging
   const a = start(port); await said(a, /localhost:\d+/); assert.doesNotMatch(a.text, /already running/); const at = a.text.match(/localhost:(\d+)/)[1]; assert.notEqual(at, String(port), 'a port held by another program is skipped');
   const b = start(port); await said(b, new RegExp(`already running at http://localhost:${at}`)); assert.equal(await new Promise((r) => { b.on('exit', r); }), 0);
-  a.kill(); await new Promise((r) => { a.on('exit', r); }); assert.ok(!fs.existsSync(path.join(data, 'running.json'))); other.close(); fs.rmSync(data, { recursive: true, force: true });
+  a.kill(); await new Promise((r) => { a.on('exit', r); });
+  if (process.platform === 'win32') { // kill() ends a Windows process before it can tidy up, so the next start has to see past the leftover file
+    assert.ok(fs.existsSync(path.join(data, 'running.json')));
+    const c = start(port); await said(c, /localhost:\d+/); assert.doesNotMatch(c.text, /already running/); c.kill(); await new Promise((r) => { c.on('exit', r); });
+  } else assert.ok(!fs.existsSync(path.join(data, 'running.json')));
+  fs.rmSync(data, { recursive: true, force: true });
 });
 test('posts about the desk’s subject come before the rest of a general feed', async () => {
   const { deskFirst } = await import('../server/item.js'); const list = ['Copper tariffs', 'Joint declaration on Cuba', 'Holiday message'].map((title) => item({ title, key: title }));

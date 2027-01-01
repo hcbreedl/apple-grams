@@ -269,7 +269,7 @@ export default [
     id: 'massoutage', name: 'MassOutage', group: 'outage', homepage: 'https://massoutage.com/', hosts: ['massoutage.com'],
     about: 'How many customers are without power, by US state?', caveat: 'United States only, and not every power company is included. It cannot show Cuba’s grid.',
     accepts: ['place', 'topic'], when: (q) => Boolean(usScope(q)) && (aboutPlace(q) || hits(q, /\b(power|blackout|outage|outages|grid|electricity|hurricane|storm|tornado|wildfire|heat wave|ice)\b/)),
-    async search(q, ctx) { return massOutage(this, ctx, usScope(q)); },
+    async search(q, ctx) { const scope = usScope(q); if (!scope) throw notCovered('power outage counts exist only for the United States. No free source counts them for other countries.'); return massOutage(this, ctx, scope); },
     async panel(desk, ctx) { const scope = usDeskScope(desk); if (!scope) throw notCovered('power outage counts exist only for the United States. No free source counts them for other countries.'); return massOutage(this, ctx, scope); },
     panelTitle: 'US power outages', panelTtl: 600,
   },
