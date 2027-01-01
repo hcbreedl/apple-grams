@@ -32,6 +32,7 @@ export async function checkPage(raw, signal) {
   const newest = pub.map((d) => Date.parse(d.time)).sort((a, b) => b - a)[0];
   if (newest && Date.now() - newest > 30 * 864e5) out.warnings.push(`This page is ${Math.round((Date.now() - newest) / 864e5)} days old. Old stories often resurface as if they were new.`);
   if (/html/.test(type) && !(out.dates || []).length) out.warnings.push('The page gives no machine-readable date. Check the text or web archives for when it appeared.');
+  if (out.outlet.imitates) out.warnings.push(`${out.outlet.domain} resembles ${out.outlet.imitates} but is a different site. Check who runs it.`);
   if (['satire', 'nonnews'].includes(out.outlet.tier)) out.warnings.push(`${out.outlet.name}: ${out.outlet.tier === 'satire' ? 'this is a satire site.' : 'this is not a news source.'}`);
   if (out.text) for (const w of weekdayErrors(out.text, new Date(newest || Date.now()).getUTCFullYear()).slice(0, 3)) out.warnings.push(`The text says “${w.phrase}”, but that date is a ${w.actual}. Check the date before using it.`);
   if (/xn--/.test(new URL(out.finalUrl).hostname)) out.warnings.push('The address uses special characters that can imitate another site’s name.');

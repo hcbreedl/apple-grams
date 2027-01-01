@@ -126,7 +126,7 @@ test('IODA: a missing reading is never a zero, and a real fall is graded', () =>
   const hour = 36e5, points = Array.from({ length: 200 }, (_, i) => [i * hour, i < 168 ? 100 : i < 180 ? 40 : 95]); const r = O.readSignal([...points, [200 * hour, null]], 168 * hour); assert.equal(r.usual, 100); assert.equal(r.low[1], 40); assert.equal(r.last[1], 95); assert.equal(r.missing, 0);
   const item = O.signalItem(X, { source: 'ping-slash24', points: points.slice(0, 175) }, { from: 168 * hour, to: 175 * hour, place: 'Cuba' }, META); assert.equal(item.severity, 'critical'); assert.match(item.title, /40% of usual/);
   const gone = O.signalItem(X, { source: 'ping-slash24', points: points.slice(0, 168).concat([[168 * hour, null]]) }, { from: 168 * hour, to: 175 * hour, place: 'Cuba' }, META); assert.match(gone.title, /no readings/); assert.equal(gone.severity, null);
-  assert.equal(O.spark([[0, 0], [1, 10], [2, null]], 3), '▁█·'); assert.equal(O.parseEvents(ioda.events).length, 4); assert.throws(() => O.parseSignals({ data: null, error: 'Something broke' }), /Something broke/);
+  assert.equal(O.parseEvents(ioda.events).length, 4); assert.throws(() => O.parseSignals({ data: null, error: 'Something broke' }), /Something broke/);
   const same = Array.from({ length: 25 }, (_, i) => ({ source: 'bgp', start: 7 * hour, code: `C${i}` })); assert.equal(O.sharedFault(same).countries, 25); assert.equal(O.sharedFault(same.slice(0, 5)), null);
 });
 test('Cloudflare Radar: real outage and anomaly lists; an error inside HTTP 200 fails', async () => {

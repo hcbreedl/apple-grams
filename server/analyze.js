@@ -44,6 +44,8 @@ function isOutletName(tail, outlet) {
   return t === name || (name.length > 3 && (t.includes(name) || name.includes(t))) || (host.length > 3 && (t.includes(host) || host.includes(t)));
 }
 export const shownTitle = (item) => { const t = item.title.replace(/\s+[-|–—]\s+([^-|–—]{2,60})$/, (m, tail) => (isOutletName(tail, item.outlet) ? '' : m)).trim(); return t || item.title; };
+// "Power grid failure" and "blackout" are one event in two words. Used to match a question, not to group reports.
+const GRID = /\b(?:(?:power|electric(?:al|ity)?)[\s-]+(?:grid|outages?|cuts?|failures?|system)|grid)\b|\bred el[eé]ctrica\b|\bsistema (?:el[eé]ctrico|electroenerg[eé]tico)\b/gi;
 // "US" in capitals is the country; "us" is a pronoun.
 const sameCountry = (s) => String(s ?? '').replace(/\bL\.?A\.?(?= (?:earthquake|quake|wild ?fires?|fires?|protests?|riots?|police|mayor|County)\b)/g, 'Los Angeles').replace(/\bU\.\s?S\.(?:\s?A\.?)?|\bUSA?\b|\bEE\.?\s?UU\b\.?|\bEEUU\b/g, ' usa ').replace(/\bunited states(?: of america)?\b|\bestados unidos\b/gi, ' usa ');
 export function tokens(text) {
@@ -55,7 +57,7 @@ const jaccard = (a, b) => { const n = overlap(a, b); return n / (a.size + b.size
 
 /** The words of a text plus the countries they point to, so a report from Havana answers a question about Cuba. */
 export function wordsOf(text) {
-  const t = String(text ?? ''); const out = new Set(tokens(t));
+  const t = String(text ?? ''); const out = new Set([...tokens(t), ...tokens(t.replace(GRID, ' blackout '))]);
   for (const c of countriesIn(t)) for (const w of tokens(c.name)) out.add(w);
   if (/\b(?:Pentagon|Pent[aá]gono|White House|Casa Blanca|State Department|Departamento de Estado|CIA|FBI|OFAC|Southcom|Comando Sur|U\.?S\.? Treasury)\b/.test(t)) out.add('usa');
   return out;
@@ -92,14 +94,29 @@ export function numbersIn(text) {
 const CORRECTED = /^\s*(?:corrected|correction|corregido|correcci[óo]n)\b|\b(?:toll|figure|number|balance|cifra)\b.{0,30}\b(?:lowered|revised|corrected|reduced|rebaja|corrige)|\bcorrects?\b.{0,40}\b(?:story|report|toll|figure|number)\b/i;
 const ORDER = ['wire', 'official', 'established', 'specialist', 'local', 'govfunded', 'statemedia', 'advocacy', 'unrated', 'reference', 'aggregator', 'social', 'nonnews', 'satire'];
 const rank = (m) => ORDER.indexOf(m.item.outlet.tier);
-const DENIAL = /\b(den(?:y|ies|ied|ying)(?!\s+(?:\w+\s+)?(?:visas?|entry|access|requests?|bail|asylum|permission|permits?|parole|petitions?|appeals?|motions?|bids?|citizenship|landing|service|aid|care)\b)|refut(?:es?|ed)|debunk(?:s|ed)?|false claims?|falsely|fake|hoax|no evidence|misleading|did not|did(?:n['’]t)|has not|have not|never (?:happened|took place)|(?<!not |n['’]t |yet to )(?:rules|ruled) out|niegan?|neg[óo]|desmienten?|desminti[óo]|descartan?|no hubo|falso|falsa|bulo|enga[ñn]os[oa])\b/i;
+// Words that deny something. A bare "not" is not enough: "Cuba has not held a parade in a decade" and "US did not warn
+// civilians before the strike" deny nothing. Nor does refusing to deny: "Trump declines to rule out" is the opposite.
+const UNLESS = String.raw`(?<!\b(?:not|never|yet to|declines? to|declined to|declining to|refuses? to|refused to|refusing to|stops? short of|without) )(?<!n['’]t )(?<!\bno (?:ha |se |lo )?)`;
+const HAPPEN = String.raw`(?:happen(?:ed)?|occur(?:red)?|take place|taken place|took place|strike|struck|attack(?:ed)?|bomb(?:ed)?|shoot down|shot down|seiz(?:e|ed)|kill(?:ed)?|deploy(?:ed)?)`;
+const DIDNT = String.raw`(?:did not|didn['’]t|does not|has not|hasn['’]t|have not|haven['’]t|had not|never)`;
+const DENIAL = new RegExp([
+  String.raw`\b${UNLESS}(?:den(?:y|ies|ied|ying)(?!\s+(?:\w+\s+)?(?:visas?|entry|access|requests?|bail|asylum|permission|permits?|parole|petitions?|appeals?|motions?|bids?|citizenship|landing|service|aid|care)\b)|(?:rules?|ruled|ruling) out|niegan?\b|neg[óo](?![\p{L}])|descartan?\b)`,
+  String.raw`\b(?:refut(?:es?|ed)|debunk(?:s|ed)?|false claims?|falsely (?:claim|said|says|stat|report|shar|identif|suggest)\w*|misleading|hoax|no hubo|desmienten?|desminti[óo]|bulo|noticia falsa|(?:es|son|era|fue) fals[oa]s?|enga[ñn]os[oa])`,
+  String.raw`\b(?:is|are|was|were) (?:a |an |completely |totally |entirely )?(?:fake|false|hoax|fabricated)\b`,
+  String.raw`\bfake (?:news|video|photo|image|footage|clip|report|claim|story|post|account)s?\b`,
+  String.raw`(?<!\b(?:leaves?|leaving|left) )\bno evidence\b`,
+  String.raw`\b${DIDNT} (?:ever )?${HAPPEN}\b`,
+  String.raw`\b(?:says?|said|insists?|insisted|maintains?) (?:that )?(?:it|he|she|they) ${DIDNT}\b`,
+  String.raw`\bnever existed\b`,
+  String.raw`^\s*(?:false|fals[oa])\b`,
+].join('|'), 'iu');
 // "US did not strike" and "US strikes" share almost every word and say opposite things.
 const NEGATED = /\b(?:not|never|cannot|no hubo|no ha|no hay|no fue|nunca|jam[áa]s|without|denies|denied|deny|niega|neg[óo]|desmiente|false|falso|rules out|descarta)\b|n['’]t\b/i;
 const HEDGE = /\b(reportedly|alleged(?:ly)?|unconfirmed|claims? (?:that|to)|purported(?:ly)?|rumou?rs?|presunt[oa]s?|supuest[oa]s?|sin confirmar|al parecer|sources say|according to sources)\b/i;
 
 // A debunk of a clip or claim is a different story from the event it borrows.
 const DEBUNK = /\b(fact[- ]?check|does(?:n['’]t| not) show|misrepresent\w*|miscaption\w*|out of context|old (?:video|clip|footage|photo|image)|fake (?:footage|video|photo|image|clip)|AI[- ](?:video|generated|image)|deepfake|no muestra|sacad[oa]s? de contexto|(?:es|son) falsos? que|video (?:falso|antiguo|viejo))|\b(?:video|v[íi]deo|footage|clip|photo|image|imagen|imágenes|foto)s?\b.{0,80}\b(?:(?:is|are|was|were) (?:actually )?from [\p{L} ]+,? (?:in \d{4}|not )|(?:es|son|era|eran) de [\p{L} ]+,? (?:y )?no de )/iu;
-const OPINION = /^\s*(?:opini[óo]n|op-ed|editorial|column|columna|commentary|letters?)\s*[-:|–]|\/(?:opinion|opiniones|editorials?|op-?eds?|columnists?|columnas?)\//i;
+const OPINION = /^\s*(?:opini[óo]n|op-ed|editorial|column|columna|commentary|letters?|guest (?:column|essay|commentary)|podcast)\s*[-:|–]|\/(?:opinion|opiniones|editorials?|op-?eds?|columnists?|columnas?)\//i;
 // Same place, same verb, different building: two events. "Base", "port" and "facility" are left out because reports use them loosely.
 const TARGETS = ['shipyard', 'airport', 'hotel', 'hospital', 'school', 'refinery', 'embassy', 'church', 'mosque', 'bridge', 'university', 'prison', 'market', 'stadium', 'dam', 'mine', 'theatre', 'kindergarten'].map((w) => stem(w));
 const ACTIONS = [['seizes', /\b(?:seiz\w+|intercept\w*|incaut\w+|confisc\w+|boards?|boarded)\b/i], ['arrives', /\b(?:arriv\w+|docks?|docked|unload\w*|llega\w*|lleg[óo]|atrac\w+|descarg\w+)\b/i]];
@@ -127,11 +144,25 @@ const NEWSY = new Set(['article', 'social', 'official', 'factcheck']);
 
 // Words of a question that describe the search, not the event. They do not decide whether a report is on topic.
 const SEARCH_WORDS = new Set(tokens('fact check video photo image fake news latest report casualties status update'));
+// Nor do the words that only make it a question, in either language.
+const ASKING = new Set(tokens('right now currently today tonight there any still really true actually happening going down near or hay ahora hoy todavia verdad cierto esta estan'));
+// The clauses of a report. "Protesters arrested as the president speaks" does not say the president was arrested.
+const clausesOf = (title, summary) => `${title}. ${summary}`.split(/(?<=[.!?])\s+|[;:|]|\s[-–—]\s|,?\s+(?:as|while|mientras)\s+/i).filter((c) => c.trim());
+const COUNTRY_WORD = (w) => countriesIn(w).length > 0 || ['usa', 'cuba', 'havana'].includes(w);
+/** Does one statement in this report carry all the words of the question (four in five of a long one)? Countries may be anywhere. */
+function saysIt(item, qTokens) {
+  if (qTokens.length < 2) return true;
+  const everywhere = wordsOf(`${item.title} ${item.summary}`); const core = qTokens.filter((w) => !COUNTRY_WORD(w));
+  if (qTokens.some((w) => COUNTRY_WORD(w) && !everywhere.has(w))) return false;
+  const need = core.length <= 4 ? core.length : Math.ceil(core.length * 0.8);
+  return !core.length || clausesOf(item.title, item.summary).some((c) => { const t = wordsOf(c); return core.filter((w) => t.has(w)).length >= need; });
+}
 export function analyze(allItems, queryText = '') {
-  const every = tokens(queryText); const core = every.filter((w) => !SEARCH_WORDS.has(w)); const qTokens = core.length >= 2 ? core : every;
+  const typed = tokens(String(queryText).replace(GRID, ' blackout ')); const meant = typed.filter((w) => !ASKING.has(w)); const every = meant.length ? meant : typed;
+  const core = every.filter((w) => !SEARCH_WORDS.has(w)); const qTokens = core.length >= 2 ? core : every;
   const news = allItems.filter((i) => NEWSY.has(i.kind)).map((item) => {
     const text = headline(item.title, item.outlet); const set = new Set(tokens(text)); const acts = ACTIONS.filter(([, re]) => re.test(item.title)).map(([k]) => k);
-    return { item, set, neg: NEGATED.test(item.title), denies: DENIAL.test(item.title), later: LATER.test(item.title), again: AGAIN.test(item.title), day: dayIn(item.title), target: new Set([...set].filter((w) => TARGETS.includes(w))), act: acts.length === 1 ? acts[0] : null, opinion: OPINION.test(item.title) || OPINION.test(item.url || ''), corrected: CORRECTED.test(item.title), rel: relevance(item, qTokens), credit: creditOf(item), numbers: numbersIn(`${item.title}. ${item.summary}`), denial: DENIAL.test(`${item.title} ${item.summary}`), hedge: HEDGE.test(`${item.title} ${item.summary}`), anon: ANON.test(`${item.title} ${item.summary}`), debunk: item.kind === 'factcheck' || DEBUNK.test(item.title) || CHECKERS.test(item.url || '') || CHECKERS.test(item.outlet.domain || ''), t: item.time ? Date.parse(item.time) : null };
+    return { item, set, neg: NEGATED.test(item.title), denies: DENIAL.test(item.title), later: LATER.test(item.title), again: AGAIN.test(item.title), day: dayIn(item.title), target: new Set([...set].filter((w) => TARGETS.includes(w))), act: acts.length === 1 ? acts[0] : null, opinion: OPINION.test(item.title) || OPINION.test(item.url || ''), corrected: CORRECTED.test(item.title), rel: relevance(item, qTokens), whole: saysIt(item, qTokens), credit: creditOf(item), numbers: numbersIn(`${item.title}. ${item.summary}`), denial: DENIAL.test(`${item.title} ${item.summary}`), hedge: HEDGE.test(`${item.title} ${item.summary}`), anon: ANON.test(`${item.title} ${item.summary}`), debunk: item.kind === 'factcheck' || DEBUNK.test(item.title) || CHECKERS.test(item.url || '') || CHECKERS.test(item.outlet.domain || ''), t: item.time ? Date.parse(item.time) : null };
   });
 
   // Same URL reported by two sources (for example GDELT and Google News) is one article.
@@ -207,7 +238,7 @@ export function analyze(allItems, queryText = '') {
   const stories = made.map((x) => x.s).sort((a, b) => a.offTopic - b.offTopic || b.rank - a.rank);
   // Words of the question that no report contains. "Raúl Castro convicted" finds plenty about him and nothing about a conviction.
   const said = new Set(news.filter((n) => n.rel >= 0.5).flatMap((n) => [...wordsOf(`${n.item.title} ${n.item.summary}`)]));
-  const absent = said.size && qTokens.length > 1 ? [...new Set(String(queryText).match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || [])].filter((w) => { const t = tokens(w); return t.length && t.every((x) => qTokens.includes(x) && !said.has(x) && !SEARCH_WORDS.has(x)); }) : [];
+  const absent = said.size && qTokens.length > 1 ? [...new Set(String(queryText).match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || [])].filter((w) => { const t = tokens(w); return t.length && t.every((x) => qTokens.includes(x) && !said.has(x) && !SEARCH_WORDS.has(x) && !ASKING.has(x)); }) : [];
   return { stories, absent, counts: { items: news.length, unique: unique.length, stories: stories.length }, timeline: timeline(unique), queryTokens: qTokens };
 }
 
@@ -319,8 +350,8 @@ function summarise(members) {
     earliest: earliest && { time: earliest.item.time, id: earliest.item.id, outlet: earliest.item.outlet.name, timeKind: earliest.item.timeKind, dateOnly: earliest.item.dateOnly },
     latest: latest && { time: latest.item.time, id: latest.item.id, dateOnly: Boolean(latest.item.dateOnly) },
     tiers: Object.fromEntries(Object.keys(TIERS).map((t) => [t, members.filter((m) => m.item.outlet.tier === t).length]).filter(([, n]) => n)),
-    relevance: rel, offTopic: rel < 0.5,
-    items: members.map((m) => m.item.id), alsoIn: Object.fromEntries(members.filter((m) => m.also.length).map((m) => [m.item.id, [...new Set(m.also)]])),
+    relevance: rel, offTopic: rel < 0.5, whole: members.some((m) => m.whole),
+    items: members.map((m) => m.item.id), alsoIn: Object.fromEntries(members.map((m) => [m.item.id, [...new Set(m.also)].filter((n) => n !== m.item.source.name)]).filter(([, also]) => also.length)),
     rank: rel * 3 + Math.log2(1 + independent.length * 2 + official.length + members.length * 0.3) + recency * 1.5 - (['social', 'unrated', 'satire'].includes(status) ? 1.5 : 0) - (members.every((m) => m.opinion) ? 1.5 : 0),
   };
 }

@@ -20,7 +20,7 @@ import { aiReady, brief, explainAIError } from './ai.js';
 const PUBLIC = path.join(ROOT, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 // The page may only load its own code. Pictures may come from map tile servers and article pages (https only).
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const send = (res, status, body, headers = {}) => {
   const isObj = body !== null && typeof body === 'object' && !Buffer.isBuffer(body);
@@ -89,10 +89,10 @@ export function createServer({ port }) {
       if (url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'Send JSON.' });
         if (req.method === 'GET' && url.pathname === '/api/investigate') {
-          const q = String(url.searchParams.get('q') || '').slice(0, 500).trim();
+          const q = String(url.searchParams.get('q') || '').slice(0, 1500).trim();
           if (!q) return send(res, 400, { error: 'Enter something to investigate.' });
           const { emit, signal } = sse(req, res);
-          try { await investigate({ q, type: url.searchParams.get('type'), spanHours: url.searchParams.get('span'), deskId: url.searchParams.get('desk') }, emit, signal); } catch (e) { emit('fatal', { error: redact(e.message) }); }
+          try { await investigate({ q, type: url.searchParams.get('type'), spanHours: url.searchParams.get('span'), deskId: url.searchParams.get('desk'), story: url.searchParams.get('story') }, emit, signal); } catch (e) { emit('fatal', { error: redact(e.message) }); }
           return res.end();
         }
         // One stream for the whole board: browsers allow only six connections, and one slow source must not hold up the rest.

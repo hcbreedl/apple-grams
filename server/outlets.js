@@ -143,16 +143,56 @@ export function ownerInfo(owner) {
   return { name: names[owner] || owner };
 }
 
+// ---------- addresses that borrow a known name ----------
+const SECOND = new Set(['co', 'com', 'org', 'net', 'gov', 'gob', 'edu', 'ac']);
+const COUNTRY_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+/** The part of a host name its owner chose: "bbc-news" in www.bbc-news.co.uk. */
+const chosen = (d) => { const p = d.split('.'); if (p.length < 2) return ''; p.pop(); if (p.length > 1 && SECOND.has(p.at(-1))) p.pop(); return p.at(-1) || ''; };
+const plainLabel = (d) => chosen(d).replace(/-/g, '');
+// Names that are also everyday words: another site using one is not imitating anybody.
+const ORDINARY = new Set(('time reason metro nation people mirror standard record slate scroll tribune tribuna semana prensa publico cronica adelante ahora info news india inews stuff wired stern welt zeit zona dawn telegraph express expresso proceso perfil expreso primicias gestion cuatro cope milenio excelsior invasor giron escambray bohemia pulzo thenews thesun thestar theage therecord theverge theprint scotsman newsday cleveland syracuse military joins sana fortune forbes').split(' '));
+const KNOWN = new Map(); // label -> the best-known domain that has it
+const KNOWN_TIERS = ['wire', 'established', 'specialist', 'local', 'statemedia', 'govfunded', 'advocacy'];
+for (const [domain, v] of [...D].sort((a, b) => KNOWN_TIERS.indexOf(a[1].tier) - KNOWN_TIERS.indexOf(b[1].tier))) {
+  if (!KNOWN_TIERS.includes(v.tier) || /\.(?:gov|mil|gob)(?:\.|$)/.test(domain)) continue;
+  for (const label of [plainLabel(domain), domain.split('.').length === 2 ? domain.replace(/[.-]/g, '') : '']) if (label.length >= 4 && !ORDINARY.has(label) && !KNOWN.has(label)) KNOWN.set(label, domain);
+}
+for (const [label, domain] of [['bbcnews', 'bbc.com'], ['ofac', 'ofac.treasury.gov'], ['usembassy', 'usembassy.gov'], ['ustreasury', 'treasury.gov'], ['ofactreasury', 'ofac.treasury.gov'], ['statedepartment', 'state.gov'], ['whitehouse', 'whitehouse.gov']]) KNOWN.set(label, domain);
+const oneEdit = (a, b) => {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i += 1;
+  return a.length === b.length ? a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)) : a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+};
+/** The known site an unlisted address resembles, or null. A resemblance is a reason to look, not proof of fraud. */
+export function imitates(domain) {
+  const d = String(domain || '').toLowerCase().replace(/^www\./, ''); if (!d.includes('.')) return null;
+  let probe = d; while (probe.includes('.')) { if (D.has(probe)) return null; probe = probe.slice(probe.indexOf('.') + 1); }
+  if (/\.(?:gov|mil)$/.test(d)) return null; // only the US government can register these
+  const label = plainLabel(d); if (label.length < 4) return null;
+  // Other countries' government addresses share words such as "treasury" honestly. Only US-specific names are suspect there.
+  if (/(?:^|\.)(?:gov|gob|gouv|go|mil)\.[a-z]{2}$/.test(d)) return /ofac/.test(label) ? 'ofac.treasury.gov' : /usembassy/.test(label) ? 'usembassy.gov' : null;
+  const same = KNOWN.get(label) || KNOWN.get(label.replace(/(?:news|online|tv|live|today|official)$/, '')) || KNOWN.get(d.replace(/[.-]/g, '').replace(/(?:com|net|org|co|info|news)+$/, ''));
+  if (same) return same;
+  // "ciber cuba.news": the known name split across the label and the ending.
+  const joined = d.replace(/[.-]/g, ''); if (KNOWN.has(joined)) return KNOWN.get(joined);
+  if (label.length >= 7) for (const [k, v] of KNOWN) if (k.length >= 7 && oneEdit(label, k)) return v;
+  return null;
+}
 export function outletFor(domain, hint = {}) {
   const d = String(domain || '').toLowerCase();
   let hit = null; let probe = d;
   while (probe && !hit) { hit = D.get(probe) || null; probe = probe.includes('.') ? probe.slice(probe.indexOf('.') + 1) : ''; }
   if (hit) return { domain: d, name: hit.name, tier: hint.tier && hit.tier === 'unrated' ? hint.tier : hit.tier, owner: hit.owner, country: hit.country || null, note: hit.note || null, core: Boolean(hit.core) };
+  const like = imitates(d);
+  if (like) return { domain: d, name: d, tier: 'unrated', owner: d, country: null, core: false, imitates: like, note: `The name resembles ${like}. It is a different site: check who runs it before relying on it.` };
   const official = (owner, country) => ({ domain: d, name: hint.name || d, tier: 'official', owner, country, note: null });
   if (/(^|\.)(?:uscourts|supremecourt)\.gov$/.test(d)) return official('us-courts', 'US');
   if (/(^|\.)(gov|mil)$/.test(d)) return official('us-gov', 'US');
   const foreign = d.match(/(?:^|\.)(?:gov|gob|gouv|go|mil)\.([a-z]{2})$/);
-  if (foreign) return official(foreign[1] === 'cu' ? 'cu-state' : `${foreign[1]}-gov`, foreign[1].toUpperCase());
+  if (foreign) {
+    const code = foreign[1].toUpperCase(); let land = code; try { land = COUNTRY_NAMES?.of(code === 'UK' ? 'GB' : code) || code; } catch { /* not a country code */ }
+    return { ...official(foreign[1] === 'cu' ? 'cu-state' : `${foreign[1]}-gov`, code), note: `A government address of ${land}, not of the United States.` };
+  }
   if (/\.cu$/.test(d)) return { domain: d, name: hint.name || d, tier: 'statemedia', owner: 'cu-state', country: 'CU', note: 'Not in this dashboard’s list. Cuban .cu news sites are normally state-run, so it is treated as state media.', core: false };
   if (/\.gub\.uy$/.test(d)) return official('uy-gov', 'UY');
   return { domain: d, name: hint.name || d || 'Unknown source', tier: hint.tier && TIERS[hint.tier] ? hint.tier : hint.kind === 'social' ? 'social' : hint.kind === 'official' ? 'official' : 'unrated', owner: d || hint.name || 'unknown', country: null, note: null };

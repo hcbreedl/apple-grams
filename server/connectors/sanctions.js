@@ -537,7 +537,7 @@ const ofac = {
   caveat: 'Names repeat, so a name match needs a second detail. Firms owned 50% or more by listed parties are blocked too but may not be listed.',
   homepage: 'https://ofac.treasury.gov/sanctions-list-service',
   hosts: ['sanctionslistservice.ofac.treas.gov', 'wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com'],
-  accepts: ['person', 'company', 'vessel', 'wallet', 'aircraft', 'lei'],
+  accepts: ['person', 'company', 'vessel', 'wallet', 'aircraft', 'lei'], nameCheck: true,
   when: (q) => !(q.type === 'aircraft' && q.ids?.callsign), // OFAC lists aircraft by tail number, never by flight number
   search: (q, ctx) => searchLists(ofac, [OFAC_SDN, OFAC_CONS], q, ctx, { onZero: q.type === 'company' ? 'Firms owned 50% or more by listed parties are blocked even if they are not named.' : q.type === 'lei' ? 'OFAC gives this number for only a few firms, so check the legal name too.' : q.type === 'aircraft' && !q.ids?.reg ? 'OFAC lists aircraft by tail number. Search for that instead.' : q.type === 'wallet' ? 'OFAC lists only some of the wallets a person may control.' : '' }),
 };
@@ -561,21 +561,21 @@ const csl = {
   id: 'us-export-lists', name: 'US export screening lists', group: 'sanctions', timeout: 260000,
   about: 'Is this name on the Commerce or State Department trade restriction lists?',
   caveat: 'These lists limit exports. A listing is not the same as being blocked by OFAC. The first check downloads a file of over 100 MB.',
-  homepage: 'https://www.trade.gov/consolidated-screening-list', hosts: ['data.trade.gov'], accepts: ['person', 'company'],
+  homepage: 'https://www.trade.gov/consolidated-screening-list', hosts: ['data.trade.gov'], accepts: ['person', 'company'], nameCheck: true,
   search: (q, ctx) => searchLists(csl, [CSL], q, ctx),
 };
 const uk = {
   id: 'uk-sanctions', name: 'UK Sanctions List', group: 'sanctions', timeout: 130000,
   about: 'Is this person, organisation or ship sanctioned by the United Kingdom?',
   caveat: 'Names repeat, and some dates of birth are partial. Compare a second detail.',
-  homepage: 'https://www.gov.uk/government/publications/the-uk-sanctions-list', hosts: ['sanctionslist.fcdo.gov.uk'], accepts: ['person', 'company', 'vessel', 'wallet'],
+  homepage: 'https://www.gov.uk/government/publications/the-uk-sanctions-list', hosts: ['sanctionslist.fcdo.gov.uk'], accepts: ['person', 'company', 'vessel', 'wallet'], nameCheck: true,
   search: (q, ctx) => searchLists(uk, [UK], q, ctx),
 };
 const un = {
   id: 'un-sanctions', name: 'UN Security Council list', group: 'sanctions', timeout: 100000,
   about: 'Is this person or organisation under UN Security Council sanctions?',
   caveat: 'Covers UN measures only. Many people sanctioned by the US, UK or EU are not on it.',
-  homepage: 'https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list', hosts: ['scsanctions.un.org', 'unsolprodfiles.blob.core.windows.net'], accepts: ['person', 'company'],
+  homepage: 'https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list', hosts: ['scsanctions.un.org', 'unsolprodfiles.blob.core.windows.net'], accepts: ['person', 'company'], nameCheck: true,
   search: (q, ctx) => searchLists(un, [UN], q, ctx),
 };
 const stateCuba = {
@@ -583,9 +583,9 @@ const stateCuba = {
   about: 'Is this Cuban hotel or company off limits to Americans, even if OFAC does not list it?',
   caveat: 'Copied from the State Department pages by OpenSanctions, so recent changes may be missing.',
   homepage: 'https://www.state.gov/cuba-sanctions/', hosts: ['raw.githubusercontent.com'], accepts: ['company', 'topic'],
-  when: (q) => q.type === 'company' || CUBA_BUSINESS.test(q.text || ''),
+  nameCheck: true, when: (q) => q.type === 'company' || q.nameCheck || CUBA_BUSINESS.test(q.text || ''),
   async search(q, ctx) {
-    if (q.type === 'company') return searchLists(stateCuba, [STATE_CUBA], q, ctx);
+    if (q.type === 'company' || q.nameCheck) return searchLists(stateCuba, [STATE_CUBA], { ...q, type: 'company', ids: q.type === 'company' ? q.ids : { name: q.text } }, ctx);
     const name = nameInside((await loadList(STATE_CUBA, ctx)).records, q.text) || keywords(q.text);
     const out = await searchLists(stateCuba, [STATE_CUBA], { ...q, type: 'company', ids: { name } }, ctx);
     if (!out.items.length) out.note += ' For a firmer check, enter only the name of the hotel or company.';

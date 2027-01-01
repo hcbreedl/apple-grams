@@ -285,8 +285,10 @@ const COURT_CAUTION = 'A filing shows what one side claims. It is not a finding 
 export function parseDockets(json, c, meta) {
   return need(json, 'results', 'CourtListener').map((d) => {
     const docs = arr(d.recap_documents).filter((x) => x?.entry_date_filed).sort((a, b) => String(b.entry_date_filed).localeCompare(String(a.entry_date_filed)));
+    // The marked passage is what matched; the start of a filing is only its letterhead.
+    const passage = cleanText(arr(d.recap_documents).find((x) => /<mark>/i.test(x?.snippet || ''))?.snippet).slice(0, 360);
     return makeItem(c, {
-      kind: 'record', title: `${d.caseName}${d.docketNumber ? ` (${d.docketNumber})` : ''}`, summary: docs[0] ? `Matching filing: ${docs[0].description || docs[0].short_description || ''}` : '', key: `docket:${d.docket_id}`, url: d.docket_absolute_url ? CL + d.docket_absolute_url : null, time: d.dateFiled, timeKind: 'filed', dateOnly: true, outletName: 'CourtListener', outletUrl: CL,
+      kind: 'record', title: `${d.caseName}${d.docketNumber ? ` (${d.docketNumber})` : ''}`, summary: passage ? `Matching passage: “…${passage}…”` : docs[0] ? `Matching filing: ${docs[0].description || docs[0].short_description || ''}` : '', key: `docket:${d.docket_id}`, url: d.docket_absolute_url ? CL + d.docket_absolute_url : null, time: d.dateFiled, timeKind: 'filed', dateOnly: true, outletName: 'CourtListener', outletUrl: CL,
       facts: [['Court', d.court], ['Case number', d.docketNumber], ['Case filed', fmtDate(d.dateFiled)], ['Matching filing dated', docs[0] ? fmtDate(docs[0].entry_date_filed) : ''], ['Closed', d.dateTerminated ? fmtDate(d.dateTerminated) : ''], ['Judge', d.assignedTo], ['Type of case', d.suitNature], ['Legal basis', d.cause], ['Parties', arr(d.party).slice(0, 6).join('; ') + (arr(d.party).length > 6 ? `; and ${d.party.length - 6} more` : '')]],
       caution: COURT_CAUTION, links: docs.slice(0, 3).filter((x) => x.absolute_url).map((x) => ({ label: `Filing of ${fmtDate(x.entry_date_filed)}`, url: CL + x.absolute_url })),
     }, meta);
@@ -305,7 +307,7 @@ const courtlistener = {
   caveat: 'Holds only filings that users or court feeds have shared. Names are not checked identities.',
   homepage: CL, hosts: ['www.courtlistener.com'], accepts: ['topic', 'person', 'company', 'docket'],
   async search(q, ctx) {
-    const u = new URLSearchParams({ type: 'r', order_by: q.ids?.docket ? 'dateFiled desc' : 'score desc' }); if (q.ids?.docket) u.set('docket_number', docketCore(q.ids.docket)); else u.set('q', phrase(q));
+    const u = new URLSearchParams({ type: 'r', order_by: q.ids?.docket ? 'dateFiled desc' : 'score desc', highlight: 'on' }); if (q.ids?.docket) u.set('docket_number', docketCore(q.ids.docket)); else u.set('q', phrase(q));
     const r = await ctx.getJSON(`${CL}/api/rest/v4/search/?${u}`, { headers: { authorization: `Token ${ctx.getKey('COURTLISTENER_TOKEN')}` }, ttl: 3600, timeout: 25000 });
     const items = parseDockets(r.json, courtlistener, r); const total = r.json.count ?? null;
     return { items: items.sort(byTime), total, note: [total > items.length ? `Showing ${items.length} of ${nf(total)}.` : '', q.ids?.docket && items.length > 1 ? 'Courts reuse case numbers, so check the court name.' : '', PARTIAL].filter(Boolean).join(' ') };

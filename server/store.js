@@ -83,7 +83,11 @@ export function exportMarkdown(id) {
     L.push(`- Source: ${md(it.outlet?.name || it.source?.name)} (${md(it.outlet?.tier || 'unrated')}), found through ${md(it.source?.name)}`);
     L.push(`- ${it.timeKind || 'time'}: ${it.time ? (it.dateOnly ? it.time.slice(0, 10) : it.time) : 'not given by the source'}`);
     L.push(`- Retrieved: ${it.retrievedAt}; saved: ${e.addedAt}`);
-    if (it.url) L.push(`- Link: <${safeLink(it.url)}>`);
+    const redirect = /^https?:\/\/news\.google\.com\//.test(it.url || ''); const s = it.support;
+    if (it.url) L.push(`- Link: <${safeLink(it.url)}>${redirect ? ' (a Google News redirect, not the publisher’s address: open it and record where it leads)' : ''}`);
+    if (s?.publisherUrl) L.push(`- Publisher link (same outlet and headline): <${safeLink(s.publisherUrl)}>`);
+    const kept = s?.publisherUrl || (!redirect && it.url); if (kept) L.push(`- Earlier archive copies: <https://web.archive.org/web/*/${safeLink(kept)}>`);
+    if (s) L.push(`- Support when saved: ${md(s.label)}; ${Number(s.results) || 0} results; newsroom origins: ${md([].concat(s.newsrooms || []).join(', ') || 'none')}`);
     for (const [k, v] of it.facts || []) L.push(`- ${md(k)}: ${md(v)}`);
     if (it.caution) L.push(`- Caution: ${md(it.caution)}`);
     if (e.reliability || e.credibility) L.push(`- Rating: ${e.reliability || '–'}${e.credibility || '–'} (source ${REL[e.reliability] || 'not rated'}; information ${CRED[e.credibility] || 'not rated'})`);

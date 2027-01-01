@@ -1,6 +1,7 @@
 // Works out what the user typed, so the right sources run. Always overridable in the UI.
 import net from 'node:net';
 import { countriesIn, countryByName } from './places.js';
+import { parseCoords } from '../public/js/coords.js';
 
 export const TYPES = {
   topic: 'News or claim', place: 'Place', person: 'Person', company: 'Company or organisation', vessel: 'Vessel', aircraft: 'Aircraft',
@@ -20,11 +21,7 @@ export function detect(raw) {
   if (/^https?:\/\/\S+$/i.test(s)) { try { const u = new URL(s); return set('url', { url: u.href, domain: u.hostname.replace(/^www\./, '') }, 'Web address'); } catch { /* fall through */ } }
   if (net.isIP(s)) return set('ip', { ip: s }, 'IP address format');
   if ((m = s.match(/^AS\s?(\d{1,10})$/i))) return set('asn', { asn: m[1] }, 'Network number format');
-  if ((m = s.match(/^([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?[\s,;]+([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*([EWO])?$/i)) && (/\./.test(s) || m[2] || /,/.test(s))) {
-    let lat = Number(m[1]), lon = Number(m[3]);
-    if (/s/i.test(m[2] || '')) lat = -Math.abs(lat); if (/[wo]/i.test(m[4] || '')) lon = -Math.abs(lon);
-    if (Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return set('place', { lat, lon }, 'Coordinates (latitude, longitude)');
-  }
+  const at = parseCoords(s); if (at) return set('place', at, 'Coordinates (latitude, longitude)');
   if ((m = s.match(/^IMO\s?:?\s?(\d{7})$/i)) || ((m = s.match(/^(\d{7})$/)) && imoValid(m[1]))) return set('vessel', { imo: m[1], imoOk: imoValid(m[1]) }, imoValid(m[1]) ? 'Valid IMO ship number' : 'IMO format, but the check digit is wrong');
   if ((m = s.match(/^MMSI\s?:?\s?(\d{9})$/i)) || (m = s.match(/^([2-7]\d{8})$/))) return set('vessel', { mmsi: m[1] }, 'Nine-digit ship radio ID (MMSI)');
   if ((m = s.match(/^(?:hex|icao)\s?:?\s?([0-9a-f]{6})$/i))) return set('aircraft', { hex: m[1].toLowerCase() }, 'Aircraft transponder code');
@@ -34,6 +31,10 @@ export function detect(raw) {
   if (/^0x[0-9a-f]{40}$/i.test(s) || /^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(s) || /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s)) return set('wallet', { wallet: s }, 'Crypto wallet address format');
   if (/^[A-Z0-9]{18}\d{2}$/.test(s) && /[A-Z]/.test(s)) return set('lei', { lei: s }, 'Legal Entity Identifier format');
   if ((m = s.match(/^(\d:)?(\d{2})-(cv|cr|mj|mc|md|bk)-(\d{3,6})\S*$/i))) return set('docket', { docket: s }, 'Federal court docket format');
+  // A web address pasted without its "https://".
+  if ((m = s.match(/^((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,})(\/\S*)$/i)) && (COMMON_TLD.test(m[1]) || /^www\./i.test(m[1]))) {
+    try { const u = new URL(`https://${s}`); return m[2] === '/' ? set('domain', { domain: u.hostname.replace(/^www\./, '') }, 'Website name') : set('url', { url: u.href, domain: u.hostname.replace(/^www\./, '') }, 'Web address'); } catch { /* fall through */ }
+  }
   if (/^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(s) && COMMON_TLD.test(s)) return set('domain', { domain: s.toLowerCase().replace(/^www\./, '') }, 'Website name');
   if ((m = s.match(/^(M\/[VT]|MV|MT|USS|USCGC|USNS|HMS|SS|m\/?v|m\/t|uss|uscgc)\s+(\S.*)$/))) {
     // "MV Grace fuel Cuba": the name ends where the ordinary words begin. All-lowercase input gives no such clue, so it is kept whole.

@@ -45,7 +45,7 @@ export function boardView(root) {
       const stories = d.stories.slice(0, 8);
       fill(lead, h('header', h('h2', 'Leading stories'), h('button.icon-btn', { 'aria-label': 'Refresh stories', onclick: loadLead }, icon('refresh'))),
         d.failed.length > 0 && h('p.caution', icon('alert', 13), `${d.failed.length} of ${d.feeds} feeds did not answer: ${d.failed.slice(0, 5).join(', ')}${d.failed.length > 5 ? ` and ${d.failed.length - 5} more` : ''}.`),
-        stories.length ? h('ol.leads', stories.map((s) => h('li', badge(s.status, s.label), h('button.plain', { onclick: () => go('investigate', { q: s.searchText, span: '72' }) }, s.headline), h('small', `${s.results} report${s.results === 1 ? '' : 's'}, ${s.independent} separate newsroom${s.independent === 1 ? '' : 's'}`, s.latest ? `, latest ${utc(s.latest.time, s.latest.dateOnly)}` : '', s.url && [' · ', extLink(s.url, s.outlet)])))) : empty('No stories loaded', d.failed.length ? 'The news feeds did not answer. This is a connection problem, not a quiet news day.' : 'The feeds had nothing recent.'),
+        stories.length ? h('ol.leads', stories.map((s) => h('li', badge(s.status, s.label), h('button.plain', { onclick: () => go('investigate', { q: s.searchText, story: s.id }) }, s.headline), h('small', `${s.results} report${s.results === 1 ? '' : 's'}, ${s.independent} separate newsroom${s.independent === 1 ? '' : 's'}`, s.latest ? `, latest ${utc(s.latest.time, s.latest.dateOnly)}` : '', s.url && [' · ', extLink(s.url, s.outlet)]), s.similar > 0 && h('small', `${s.similar} similar headline${s.similar === 1 ? '' : 's'}: `, s.also.map((x, n) => [n ? '; ' : '', h('button.link', { onclick: () => go('investigate', { q: x.headline, story: s.id }) }, x.headline)]))))) : empty('No stories loaded', d.failed.length ? 'The news feeds did not answer. This is a connection problem, not a quiet news day.' : 'The feeds had nothing recent.'),
         h('footer', `Checked ${utc(d.at)}. Select a story to investigate it.`));
     };
     if (!lead.childElementCount) fill(lead, h('header', h('h2', 'Leading stories')), spinner('Reading news feeds')); else lead.classList.add('busy');
@@ -63,7 +63,7 @@ export function boardView(root) {
     const all = el.dataset.all === '1'; const list = all ? r.items : r.items.slice(0, 5); const newest = r.items.map((i) => i.retrievedAt).sort().at(-1);
     fill(el, h('header', h('h2', { title: [p.about, p.caveat].filter(Boolean).join(' ') }, p.title), h('button.icon-btn', { 'aria-label': `Refresh ${p.title}`, onclick: () => loadPanel(p, el) }, icon('refresh'))),
       r.state === 'failed' ? h('p.caution', icon('alert', 13), `${r.error} Status unknown.`) : null, r.note && h('p.muted.small', r.note), r.extra?.chart && signalCharts(r.extra.chart, { only: 1 }),
-      list.map((i) => itemRow(i, { compact: true, showSource: false })), r.state === 'empty' && !r.note && h('p.muted', 'Nothing current.'),
+      list.map((i) => itemRow(i, { compact: true, showSource: false })), r.state === 'empty' && h('p.muted', 'Nothing listed now.'),
       r.items.length > 5 && h('button.link', { onclick: () => { el.dataset.all = all ? '' : '1'; paintPanel(p, el, r); } }, all ? 'Show fewer' : `Show all ${r.items.length}`),
       h('footer', p.homepage ? extLink(p.homepage, p.title === r.name ? 'Source' : r.name || 'Source') : r.name, r.state === 'failed' ? `, tried ${utc(new Date().toISOString())}` : `, checked ${utc(newest || new Date().toISOString())}`, r.state === 'stale' ? h('b.stale', ' (saved copy; source is not answering)') : ''));
   }

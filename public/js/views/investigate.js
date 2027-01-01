@@ -1,4 +1,4 @@
-import { h, icon, api, fill, badge, toast, spinner, empty, utc, timeEl, extLink } from '../ui.js';
+import { h, icon, api, fill, badge, toast, spinner, empty, utc, timeEl, extLink, tierChip } from '../ui.js';
 import { state, notify } from '../state.js';
 import { itemRow, saveItem } from '../items.js';
 import { coverageChart, signalCharts } from '../chart.js';
@@ -15,19 +15,27 @@ const NEWSY = new Set(['article', 'social', 'official', 'factcheck']);
 let stream = null;
 
 export function investigateView(root, params) {
-  const q = params.get('q') || ''; const type = params.get('type') || ''; const span = params.get('span') || '72';
+  const whole = params.get('q') || ''; const q = whole.slice(0, 1500); // a longer address than this is refused
+  const type = params.get('type') || ''; const span = params.get('span') || ''; const story0 = params.get('story') || '';
   stream?.close(); stream = null;
   if (!q) { landing(root); return () => {}; }
   const run = { query: { text: q }, sources: new Map(), items: new Map(), analysis: null, done: false, plan: [] };
   state.last = run;
+  const results = () => [...run.sources.values()];
+  const olderCount = () => results().reduce((n, x) => n + (x.older || 0), 0);
+  const spanWord = (v) => SPANS.find(([x]) => x === v)?.[1] || (v % 24 ? `${v} hours` : `${v / 24} days`);
+  const used = () => run.query.spanHours || Number(span) || 72;
+  const setParam = (k, v) => { const p = new URLSearchParams({ q }); if (type) p.set('type', type); if (span) p.set('span', span); if (story0) p.set('story', story0); if (v) p.set(k, v); else p.delete(k); go('investigate', p); };
+  const wider = () => SPANS.map(([v]) => v).find((v) => v > used() && v >= 168);
+  const widen = () => wider() && h('button.link', { onclick: () => setParam('span', String(wider())) }, `Look back ${spanWord(wider())}`);
   const el = { head: h('div.inv-head'), glance: h('section.glance'), stories: h('section.block'), records: h('div'), side: h('aside.side'), prog: h('div.progress') };
   fill(root, el.head, el.prog, h('div.cols', h('div.main-col', el.glance, el.stories, el.records), el.side));
   paintHead(); fill(el.stories, spinner('Asking sources'));
 
-  const url = `/api/investigate?${new URLSearchParams({ q, type, span, desk: state.desk?.id || '' })}`;
+  const url = `/api/investigate?${new URLSearchParams({ q, type, span, desk: state.desk?.id || '', story: story0 })}`;
   const es = new EventSource(url); stream = es; let t = null;
   const soon = () => { if (!t) t = setTimeout(() => { t = null; paint(); }, 180); };
-  es.addEventListener('plan', (e) => { const d = JSON.parse(e.data); run.query = d.query; run.plan = d.sources; paintHead(); soon(); });
+  es.addEventListener('plan', (e) => { const d = JSON.parse(e.data); run.query = d.query; run.plan = d.sources; if (!['topic', 'place', 'person'].includes(d.query.type)) el.stories.before(el.records); paintHead(); soon(); });
   es.addEventListener('source', (e) => { const d = JSON.parse(e.data); run.sources.set(d.id, d); for (const i of d.items) run.items.set(i.id, i); soon(); });
   es.addEventListener('analysis', (e) => { run.analysis = JSON.parse(e.data); soon(); });
   es.addEventListener('done', () => { run.done = true; es.close(); notify('last'); soon(); });
@@ -35,14 +43,22 @@ export function investigateView(root, params) {
   es.onerror = () => { if (run.done) return; es.close(); run.done = true; run.broken = true; soon(); };
 
   function paintHead() {
-    const types = state.meta.types; const cur = run.query.type;
-    const set = (k, v) => { const p = new URLSearchParams({ q, type: type || '', span }); p.set(k, v); go('investigate', p); };
+    const types = state.meta.types; const cur = run.query.type; const span1 = used(); const site = run.query.outlet; const title = run.query.text || q;
+    const address = site && (run.query.type === 'url' ? run.query.ids.url : `https://${run.query.ids.domain}/`);
     fill(el.head,
-      h('div', h('h1', run.query.text || q), run.query.why && h('p.muted', `Treated as: ${types[cur] || cur}. ${run.query.why}.`, run.query.place ? ` Place: ${run.query.place.name}.` : '')),
+      h('div', h('h1', title.length > 140 ? `${title.slice(0, 140)}…` : title),
+        run.query.why && h('p.muted', `Treated as: ${types[cur] || cur}. ${run.query.why}.`, run.query.place ? ` Place: ${run.query.place.name}.` : ''),
+        run.query.searched && h('p.muted', 'Searched for: ', h('b', run.query.searched), '. Edit the words above to change it.'),
+        whole.length > q.length && h('p.caution', icon('alert', 13), `Only the first ${q.length.toLocaleString()} characters of what you pasted were read.`),
+        run.query.pasted && !span && h('p.muted', 'Looking back 7 days, because a pasted story may be some days old.'),
+        run.query.datesRead && !run.query.datesBeyond && !span && h('p.muted', `Looking back to ${utc(run.query.datesRead, true)}, the date in your words.`),
+        run.query.datesBeyond && h('p.caution', icon('alert', 13), `Your words name ${utc(run.query.datesRead, true)}, which is before the look-back chosen. `, h('button.link', { onclick: () => setParam('span', '') }, 'Look back that far')),
+        site && h('p', { class: site.imitates ? 'caution' : '' }, site.imitates && icon('alert', 14), h('b', site.name), ' ', tierChip(site, state.meta.tiers), site.note && ` ${site.note}`),
+        address && h('button.btn', { onclick: () => go('verify', { url: address }) }, icon('verify'), 'Open and check this page')),
       h('div.filters',
-        h('label', 'Look back', h('select', { onchange: (e) => set('span', e.target.value) }, (SPANS.some(([v]) => String(v) === String(span)) ? SPANS : [...SPANS, [span, span % 24 ? `${span} hours` : `${span / 24} days`]].sort((x, y) => x[0] - y[0])).map(([v, n]) => h('option', { value: v, selected: String(v) === String(span) }, n)))),
-        h('label', 'Treat as', h('select', { onchange: (e) => set('type', e.target.value) }, h('option', { value: '' }, 'Automatic'), Object.entries(types).map(([v, n]) => h('option', { value: v, selected: v === type }, n)))),
-        h('button.btn', { onclick: async () => { try { await api('watches', { method: 'POST', body: { query: q, type: type || null, deskId: state.desk?.id } }); toast('Watching. New results will appear under Watches.'); notify('watches'); } catch (e) { toast(e.message, 'error'); } } }, icon('watch'), 'Watch')));
+        h('label', 'Look back', h('select', { onchange: (e) => setParam('span', e.target.value) }, (SPANS.some(([v]) => v === span1) ? SPANS : [...SPANS, [span1, spanWord(span1)]].sort((x, y) => x[0] - y[0])).map(([v, n]) => h('option', { value: v, selected: v === span1 }, n)))),
+        h('label', 'Treat as', h('select', { onchange: (e) => setParam('type', e.target.value) }, h('option', { value: '' }, 'Automatic'), Object.entries(types).map(([v, n]) => h('option', { value: v, selected: v === type }, n)))),
+        h('button.btn', { onclick: async () => { try { await api('watches', { method: 'POST', body: { query: run.query.searched || q, type: type || null, deskId: state.desk?.id } }); toast('Watching. New results will appear under Watches.'); notify('watches'); } catch (e) { toast(e.message, 'error'); } } }, icon('watch'), 'Watch')));
   }
   function paint() {
     const total = run.plan.length, back = run.sources.size;
@@ -51,37 +67,80 @@ export function investigateView(root, params) {
     el.prog.classList.toggle('done', run.done);
     paintGlance(); paintStories(); paintRecords(); paintSide();
   }
-  // Counts only. Every line can be checked against the results below it.
-  function paintGlance() {
-    const a = run.analysis; const on = (a?.stories || []).filter((x) => !x.offTopic);
-    if (!on.length) return void fill(el.glance);
+  // What an instrument says, for questions an instrument can answer.
+  function measured(row) {
+    const MEASURES = { outage: ['Internet links', (x) => x.group === 'outage'], quake: ['Earthquake monitors', (x) => ['usgs', 'emsc', 'tsunami'].includes(x.id)], storm: ['Storm and flood warnings', (x) => ['nhc', 'nws', 'gdacs'].includes(x.id)] };
+    for (const kind of run.query.intent || []) {
+      const [label, is] = MEASURES[kind]; const planned = run.plan.filter(is);
+      const lines = planned.map((p) => { const r = run.sources.get(p.id); return h('div.line', h('b', p.name), ': ', !r ? (run.done ? 'no answer' : 'checking') : r.state === 'failed' ? 'failed, so not checked' : r.state === 'needs-key' ? 'needs a free key, so not checked' : r.items.length ? [`${r.items.length} listed, first: `, r.items[0].url ? extLink(r.items[0].url, r.items[0].title) : r.items[0].title] : 'nothing listed'); });
+      row(label, planned.length ? lines : 'No measuring source covers this. Name a country or a place.', kind === 'outage' && planned.length > 0 && h('div.muted.small', 'These watch internet connections. They usually fall with the power, but they do not measure the grid.'));
+    }
+  }
+  // A list that was not read is never counted as clear.
+  function sanctions(row) {
+    const lists = run.plan.filter((p) => p.list); if (!lists.length) return;
+    const got = lists.map((p) => [p, run.sources.get(p.id)]);
+    const hit = got.filter(([, r]) => r?.items.some((i) => i.kind === 'match'));
+    const clear = got.filter(([, r]) => r && ['ok', 'stale', 'empty'].includes(r.state) && !r.items.some((i) => i.kind === 'match'));
+    const not = got.filter(([, r]) => (r ? ['failed', 'needs-key'].includes(r.state) : run.done));
+    row('Sanctions lists',
+      hit.map(([p, r]) => { const m = r.items.filter((i) => i.kind === 'match'); return h('div.line', h('b', `Name match on ${p.name}`), ': ', m.slice(0, 3).map((i) => i.title).join('; '), m.length > 3 ? ` and ${m.length - 3} more` : '', '. A matching name is not proof it is the same one.'); }),
+      clear.length > 0 && h('div.line', `No match on ${clear.map(([p]) => p.name).join(', ')}.`),
+      not.length > 0 && h('div.line', `Not checked: ${not.map(([p]) => p.name).join(', ')}.`),
+      !hit.length && !clear.length && !not.length && 'Checking');
+  }
+  const SIDE = { statemedia: 'state media, so its government’s own account', govfunded: 'government funded', advocacy: 'an advocacy outlet' };
+  function reporting(row, a, on) {
+    const full = on.filter((x) => x.whole);
     const room = new Map(), off = new Map(), side = new Map();
-    for (const x of on) for (const o of x.origins) (['wire', 'established', 'specialist', 'local'].includes(o.tier) ? room : o.tier === 'official' ? off : ['statemedia', 'govfunded', 'advocacy'].includes(o.tier) ? side : new Map()).set(o.owner, o.name);
+    for (const x of full) for (const o of x.origins) (['wire', 'established', 'specialist', 'local'].includes(o.tier) ? room : o.tier === 'official' ? off : new Map()).set(o.owner, o.name);
+    // One report from each interested party, so its own version can be read.
+    for (const x of full) for (const id of x.items) { const i = run.items.get(id); if (i?.url && SIDE[i.outlet?.tier] && !side.has(i.outlet.owner)) side.set(i.outlet.owner, [i, x]); }
     const names = (m) => `${[...m.values()].slice(0, 7).join(', ')}${m.size > 7 ? ` and ${m.size - 7} more` : ''}`;
-    const debunks = [...new Set(on.flatMap((x) => x.debunks || []))].map((id) => a.stories.find((y) => y.id === id)).filter(Boolean);
-    const checks = [...new Map([...debunks, ...on.filter((x) => x.status === 'factchecked')].map((x) => [x.id, x])).values()];
-    const differ = on.filter((x) => x.conflicts.length); // A story that is itself about a denial comes before one that only includes it. Fact-checks have their own row.
-    const denied = [...on].sort((p, r) => ['denial', 'disputed'].includes(r.status) - ['denial', 'disputed'].includes(p.status)).filter((x) => x.status !== 'factchecked').flatMap((x) => (x.denied || []).slice(0, 2).map((d) => ({ ...d, story: x.id })));
-    // One line per figure, pointing at the headline that says whose figure it is. Stories whose reports disagree are listed under "Figures differ".
-    const byFigure = new Map(); for (const x of on) for (const g of x.figures || []) if (g.values.length === 1) { const k = `${g.metric}|${g.values[0]}`; const had = byFigure.get(k); if (had) had.reports += g.outlets.length; else byFigure.set(k, { ...g, id: x.id, headline: x.headline, reports: g.outlets.length }); }
-    const given = [...byFigure.values()];
-    const newest = on.map((x) => x.latest).filter(Boolean).sort((p, r) => p.time.localeCompare(r.time)).at(-1);
-    const failed = [...run.sources.values()].filter((x) => x.state === 'failed');
-    const row = (label, ...v) => [h('dt', label), h('dd', ...v)];
     const line = (...v) => h('div.line', ...v); const to = (id, text) => h('a', { href: location.hash, onclick: (e) => { e.preventDefault(); jump(id); } }, text);
     const list = (xs) => xs.slice(0, 4).map((x) => line(to(x.id, x.headline)));
-    fill(el.glance, h('h2', 'At a glance'), h('dl',
-      row('Newsrooms', room.size ? [h('b', String(room.size)), ` with matching reports: ${names(room)}`] : h('b', 'None found')),
-      row('Official sources', off.size ? [h('b', String(off.size)), `: ${names(off)}`] : run.done ? 'None found in this search' : 'None yet'),
-      side.size > 0 && row('Interested parties', `${names(side)}`),
-      checks.length > 0 && row('Fact-checks', list(checks)),
-      differ.length > 0 && row('Figures differ', differ.slice(0, 3).map((x) => line(x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', to(x.id, x.headline)))),
-      given.length > 0 && row('Figures reported', given.slice(0, 5).map((g) => line(h('b', `${g.metric}: ${g.values[0].toLocaleString()}`), g.reports > 1 ? ` (${g.reports} reports)` : '', ' in ', to(g.id, g.headline)))),
-      denied.length > 0 && row('Denied or ruled out', denied.slice(0, 4).map((d) => line(to(d.story, d.text), ` (${d.outlet})`))),
-      newest && row('Newest report', utc(newest.time, newest.dateOnly)),
-      run.done && a.absent?.length > 0 && row('Not in any report', a.absent.map((w, i) => [i ? ', ' : '', h('b', `“${w}”`)]), '. That part of the question may be wrong, or the reports may word it differently.'),
-      failed.length > 0 && row('Not checked', `${failed.map((f) => f.name).slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''} failed`)),
-      h('p.muted.small', 'Newsrooms are counted across all matching stories, which may cover more than one event.'));
+    const pasted = run.query.pasted;
+    if (pasted) { room.clear(); for (const x of on) for (const o of x.origins) if (['wire', 'established', 'specialist', 'local'].includes(o.tier)) room.set(o.owner, o.name); }
+    const debunks = [...new Set(on.flatMap((x) => x.debunks || []))].map((id) => a.stories.find((y) => y.id === id)).filter(Boolean);
+    const checks = [...new Map([...debunks, ...on.filter((x) => x.status === 'factchecked')].map((x) => [x.id, x])).values()];
+    const differ = full.filter((x) => x.conflicts.length); // A story that is itself about a denial comes before one that only includes it. Fact-checks have their own row.
+    const denied = [...full].sort((p, r) => ['denial', 'disputed'].includes(r.status) - ['denial', 'disputed'].includes(p.status)).filter((x) => x.status !== 'factchecked').flatMap((x) => (x.denied || []).slice(0, 2).map((d) => ({ ...d, story: x.id })));
+    // One line per figure, pointing at the headline that says whose figure it is. Stories whose reports disagree are listed under "Figures differ".
+    const byFigure = new Map(); for (const x of full) for (const g of x.figures || []) if (g.values.length === 1) { const k = `${g.metric}|${g.values[0]}`; const had = byFigure.get(k); if (had) had.reports += g.outlets.length; else byFigure.set(k, { ...g, id: x.id, headline: x.headline, reports: g.outlets.length }); }
+    const given = [...byFigure.values()];
+    const newest = (full.length ? full : on).map((x) => x.latest).filter(Boolean).sort((p, r) => p.time.localeCompare(r.time)).at(-1);
+    const first = full.filter((x) => x.earliest).sort((p, r) => p.earliest.time.localeCompare(r.earliest.time))[0];
+    const further = !full.length && run.done && wider() && [' ', widen()];
+    row('Newsrooms', pasted && room.size ? [h('b', String(room.size)), ` report the same names or places: ${names(room)}. Open them to see whether they say what your text says.`, further]
+      : room.size ? [h('b', String(room.size)), ` with matching reports: ${names(room)}`]
+        : full.length ? h('b', 'No rated newsroom among the matching reports')
+          : [h('b', 'None reports all of this together'), `. The results below mention only some of your words, so they do not confirm it.`, further]);
+    row('Official sources', off.size ? [h('b', String(off.size)), `: ${names(off)}`] : run.done ? 'None found in this search' : 'None yet');
+    if (side.size) row('Interested parties', [...side.values()].slice(0, 4).map(([i, x]) => line(extLink(i.url, i.outlet.name), ` (${SIDE[i.outlet.tier]}): `, to(x.id, i.title))));
+    if (first) { const i = run.items.get(first.earliest.id); row('Earliest found', i?.url ? extLink(i.url, first.earliest.outlet) : first.earliest.outlet, `, ${utc(first.earliest.time, first.earliest.dateOnly)}`, h('span.muted', ' (earliest in these results, not necessarily the first anywhere)')); }
+    if (checks.length) row('Fact-checks', list(checks));
+    if (differ.length) row('Figures differ', differ.slice(0, 3).map((x) => line(x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', to(x.id, x.headline))));
+    if (given.length) row('Figures reported', given.slice(0, 5).map((g) => line(h('b', `${g.metric}: ${g.values[0].toLocaleString()}`), g.reports > 1 ? ` (${g.reports} reports)` : '', ' in ', to(g.id, g.headline))));
+    if (denied.length) row('Denied or ruled out', denied.slice(0, 4).map((d) => line(to(d.story, d.text), ` (${d.outlet})`)));
+    if (newest) row('Newest report', utc(newest.time, newest.dateOnly));
+  }
+  // Counts only. Every line can be checked against the results below it.
+  function paintGlance() {
+    const a = run.analysis; const on = (a?.stories || []).filter((x) => !x.offTopic); const rows = [];
+    const row = (label, ...v) => rows.push(h('dt', label), h('dd', ...v));
+    measured(row); sanctions(row);
+    const older = olderCount();
+    if (on.length) reporting(row, a, on);
+    else if (run.done && (rows.length || older)) row('Newsrooms', h('b', 'No matching reports'), ` from the last ${spanWord(used())}`);
+    if (!on.length && run.done && rows.length && !older && wider()) row('Further back', widen());
+    if (older) row('Older results', `${older} older than the last ${spanWord(used())} left out. `, widen());
+    const meant = results().find((x) => x.extra?.suggestion)?.extra.suggestion;
+    if (run.done && meant && !story0 && !on.some((x) => x.whole)) row('Did you mean', h('button.link', { onclick: () => go('investigate', { q: meant }) }, meant));
+    if (run.done && on.length && a.absent?.length > 0) row('Not in any report', a.absent.map((w, i) => [i ? ', ' : '', h('b', `“${w}”`)]), '. That part of the question may be wrong, or the reports may word it differently.');
+    const failed = results().filter((x) => x.state === 'failed'); const needs = results().filter((x) => x.state === 'needs-key');
+    if (failed.length) row('Not checked', `${failed.map((f) => f.name).slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''} failed`, needs.length ? `; ${needs.length} more need a free key` : '');
+    if (!rows.length) return void fill(el.glance);
+    fill(el.glance, h('h2', 'At a glance'), h('dl', rows), on.length > 0 && h('p.muted.small', 'Newsrooms are counted across all matching stories, which may cover more than one event.'));
   }
   function jump(id) {
     const t = run.analysis.stories.find((y) => y.id === id); if (!t) return;
@@ -98,7 +157,8 @@ export function investigateView(root, params) {
       if (lookup && !newsRan.length) { fill(el.stories); return; }
       const ran = [...run.sources.values()].filter((x) => !['needs-key', 'cancelled'].includes(x.state));
       if (ran.length > 2 && ran.filter((x) => x.kind === 'offline').length >= ran.length * 0.8) return void fill(el.stories, empty('You appear to be offline', 'Almost no source could be reached, so nothing was checked. Check your internet connection, VPN or firewall, then search again.'));
-      fill(el.stories, h('h2', 'Reporting'), empty(failed.length ? 'No reports found, but some sources failed' : 'No reports found', failed.length ? `${failed.map((f) => f.name).join(', ')} did not answer, so this is not evidence that nothing happened.` : 'Try fewer words, a longer look-back, or the local language. No results is not proof that nothing happened.'));
+      const older = olderCount();
+      fill(el.stories, h('h2', 'Reporting'), empty(failed.length ? 'No reports found, but some sources failed' : older ? `No reports from the last ${spanWord(used())}` : 'No reports found', failed.length ? `${failed.map((f) => f.name).join(', ')} did not answer, so this is not evidence that nothing happened.` : older ? `${older} older results were left out.` : 'Try fewer words, a longer look-back, or the local language. No results is not proof that nothing happened.', older ? widen() : null));
       return;
     }
     const on = a.stories.filter((x) => !x.offTopic), off = a.stories.filter((x) => x.offTopic); const list = (on.length ? on : off).slice(0, limit);
@@ -106,6 +166,12 @@ export function investigateView(root, params) {
       !on.length && h('p.note', icon('info', 14), 'None of these closely match your words. They may be about something else.'),
       list.map(story), (on.length ? on : off).length > limit && h('button.btn.wide', { onclick: () => { limit += 20; paintStories(); } }, `Show more stories (${(on.length ? on : off).length - limit})`),
       on.length && off.length ? h('div', h('button.link', { onclick: () => { showOff = !showOff; paintStories(); } }, showOff ? 'Hide weak matches' : `Show ${off.length} weak matches`), showOff && off.slice(0, 40).map(story)) : null);
+  }
+  // What stood behind a report when it was saved, and the publisher's own address if another source gave it.
+  function supportFor(x, item) {
+    const key = (i) => `${i.outlet?.domain}|${String(i.title).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')}`; const google = (u) => /^https?:\/\/news\.google\.com\//.test(u || '');
+    const direct = google(item.url) ? [...run.items.values()].find((i) => i.url && !google(i.url) && key(i) === key(item)) : null;
+    return { label: x.label, results: x.results, newsrooms: x.origins.filter((o) => ['wire', 'established', 'specialist', 'local'].includes(o.tier)).map((o) => o.name).slice(0, 20), publisherUrl: direct?.url || null };
   }
   function story(x) {
     const get = (id) => run.items.get(id); const isOpen = open.has(x.id);
@@ -123,13 +189,20 @@ export function investigateView(root, params) {
         x.conflicts.map((c) => h('div.conflict', h('strong', `${c.metric}: reports range from ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`), h('ul', c.values.slice(-8).map((v) => h('li', h('b', v.value.toLocaleString()), ` ${v.outlet}`, v.time ? `, ${utc(v.time)}` : '', ` (“${v.phrase}”)`))), h('p.muted', 'Later figures often replace earlier ones. Check the most recent official count.'))),
         x.debunks?.length > 0 && h('div.linked', h('strong', 'Fact-checks on this subject'), h('ul', x.debunks.map(toLink))),
         x.related?.stories.length > 0 && h('div.linked', h('strong', 'Possibly the same event, not counted above'), h('ul', x.related.stories.slice(0, 8).map(toLink))),
-        items.slice(0, 60).map((i) => itemRow(i, { also: x.alsoIn[i.id] })), items.length > 60 && h('p.muted', `${items.length - 60} more not shown.`)),
+        items.slice(0, 60).map((i) => itemRow(i, { also: x.alsoIn[i.id], support: () => supportFor(x, i) })), items.length > 60 && h('p.muted', `${items.length - 60} more not shown.`)),
       h('button.link', { onclick: toggle, dataset: { key: `more-${x.id}` } }, isOpen ? 'Hide details' : `Show details and ${items.length} result${items.length === 1 ? '' : 's'}`));
   }
   const openGroups = new Set();
+  // The records that answer this kind of question come first.
+  function ordered() {
+    const FIRST = { person: ['sanctions', 'people'], company: ['sanctions', 'company'], vessel: ['sanctions', 'sea'], aircraft: ['air', 'sanctions'], place: ['hazard', 'outage'], domain: ['infra', 'archive'], url: ['infra', 'archive'], cve: ['cyber'], docket: ['law'], wallet: ['sanctions'], ip: ['infra', 'cyber'], asn: ['infra', 'outage'] };
+    const want = [...(run.query.intent || []).map((k) => (k === 'outage' ? 'outage' : 'hazard')), ...(run.query.nameCheck ? ['sanctions'] : []), ...(FIRST[run.query.type] || [])];
+    const rank = ([, groups]) => { const at = want.findIndex((g) => groups.includes(g)); return at < 0 ? want.length : at; };
+    return [...GROUPS].sort((a, b) => rank(a) - rank(b));
+  }
   function paintRecords() {
     const out = [];
-    for (const [title, groups] of GROUPS) {
+    for (const [title, groups] of ordered()) {
       const srcs = [...run.sources.values()].filter((x) => groups.includes(x.group) && x.state !== 'needs-key' && x.state !== 'cancelled');
       const shown = srcs.map((x) => [x, x.items.filter((i) => !NEWSY.has(i.kind) || run.query.type !== 'topic')]);
       if (!shown.some(([x, items]) => items.length || (x.items.length === 0 && (run.query.type !== 'topic' || x.state === 'failed')))) continue;
@@ -151,9 +224,9 @@ export function investigateView(root, params) {
     fill(el.side,
       run.analysis?.timeline?.buckets?.length ? h('section.card', h('h2', 'When it was reported'), coverageChart(run.analysis.timeline)) : null,
       h('section.card', h('h2', 'AI brief'), briefView(run, () => pickForBrief(run))),
-      h('section.card', h('h2', 'Before you rely on this'), h('ul.checks', CHECKS[run.query.type] ? CHECKS[run.query.type].map((c) => h('li', c)) : CHECKS.topic.map((c) => h('li', c))), h('button.link', { onclick: () => go('verify') }, 'Open verification tools')),
+      h('section.card', h('h2', 'Before you rely on this'), h('ul.checks', CHECKS[run.query.type] ? CHECKS[run.query.type].map((c) => h('li', c)) : CHECKS.topic.map((c) => h('li', c))), h('button.link', { onclick: () => go('verify', run.query.type === 'url' ? { url: run.query.ids.url } : {}) }, 'Open verification tools')),
       links.length ? h('section.card', h('h2', 'Check by hand'), h('p.muted', 'These sites have no open data feed. Each opens in a new tab with your search filled in.'), links.map(([g, ls]) => h('div.linkset', h('h3', g), h('div.row', ls.map((l) => extLink(l.url, l.label, 'chip')))))) : null,
-      h('section.card', h('details.sources', { open: Boolean(wasOpen) || failed.length > 0 }, h('summary', h('h2', 'Sources checked')), h('ul.src-list', run.plan.map((p) => { const r = run.sources.get(p.id); const st = r?.state || 'waiting'; const word = { waiting: run.done ? 'No answer' : 'Waiting', ok: `${r?.items.length}`, stale: `${r?.items.length}, saved copy`, empty: 'Nothing found', failed: 'Failed', 'needs-key': 'Needs a key', cancelled: 'Stopped' }[st]; return h('li', { class: `st-${st}`, title: [p.about, p.caveat].filter(Boolean).join(' ') }, h('span', p.name), h('span', word), st === 'failed' && h('small', r.error)); })), needs.length > 0 && h('button.link', { onclick: () => go('settings') }, `Add free keys to unlock ${needs.length} more`))));
+      h('section.card', h('details.sources', { open: Boolean(wasOpen) || failed.length > 0 }, h('summary', h('h2', 'Sources checked')), h('ul.src-list', run.plan.map((p) => { const r = run.sources.get(p.id); const st = r?.state || 'waiting'; const word = { waiting: run.done ? 'No answer' : 'Waiting', ok: `${r?.items.length}${r?.older ? `, ${r.older} older` : ''}`, stale: `${r?.items.length}, saved copy`, empty: r?.older ? `None recent, ${r.older} older` : 'Nothing found', failed: 'Failed', 'needs-key': 'Needs a key', cancelled: 'Stopped' }[st]; return h('li', { class: `st-${st}`, title: [p.about, p.caveat].filter(Boolean).join(' ') }, h('span', p.name), h('span', word), st === 'failed' && h('small', r.error), st !== 'failed' && r?.note && h('small', r.note)); })), needs.length > 0 && h('button.link', { onclick: () => go('settings') }, `Add free keys to unlock ${needs.length} more`))));
     if (run.broken) el.side.prepend(h('p.caution', icon('alert', 13), 'The connection to Situation Desk was lost. Results may be incomplete.'));
     void evidence;
   }

@@ -38,7 +38,7 @@ export async function settle(jobs) {
 export function sharesWords(text, question) { const need = [...new Set(tokens(question))]; if (!need.length) return true; const has = wordsOf(text); return need.filter((t) => has.has(t)).length >= (need.length <= 2 ? need.length : Math.ceil(need.length * 0.6)); }
 /** "Nothing found" is only true if every part of the search answered. */
 export function orFailed(items, failed) { if (!items.length && failed.length) throw new SourceError(`${failedNote(failed)} The rest of the search found nothing.`.replace(/\.\./g, '.'), failed[0].error.kind || 'error'); return items; }
-export const failedNote = (failed) => failed.map((f) => `${f.label} failed: ${f.error.message}`).join(' ');
+export const failedNote = (failed) => [...new Set(failed.map((f) => `${f.label} failed: ${f.error.message}`))].join(' ');
 export const joinNotes = (...parts) => parts.filter(Boolean).join(' ') || null;
 export const byNewest = (a, b) => String(b.time || '').localeCompare(String(a.time || ''));
 export function dedupe(items) { return [...new Map(items.map((i) => [i.id, i])).values()]; }
@@ -75,20 +75,23 @@ export function googleQuery(w, spanHours) {
   if (w.exact) text = `"${w.text}"`;
   if (w.or) text = `(${text} OR "${w.or}")`;
   if (w.any) text += ` (${w.any.join(' OR ')})`;
-  if (w.sites) text += ` (${w.sites.map((s) => `site:${s}`).join(' OR ')})`;
   const h = Math.max(1, Math.round(spanHours));
   const when = h < 48 ? `when:${h}h` : h <= 24 * 365 ? `when:${Math.ceil(h / 24)}d` : `after:${new Date(Date.now() - h * 3600e3).toISOString().slice(0, 10)}`;
-  return `${text} ${when}`;
+  // The site list goes last: Google reads only about 32 words, and what it cuts must not be the time span.
+  return `${text} ${when}${w.sites ? ` (${w.sites.map((s) => `site:${s}`).join(' OR ')})` : ''}`;
 }
 const EDITION = { en: 'hl=en-US&gl=US&ceid=US:en', es: 'hl=es-419&gl=US&ceid=US:es-419' };
 // Google's first 100 results are often all small outlets. A second search asks newsrooms known for their own reporting by name.
 const MAJORS = ['reuters.com', 'apnews.com', 'afp.com', 'bbc.com', 'nytimes.com', 'washingtonpost.com', 'wsj.com', 'cnn.com', 'npr.org', 'cbsnews.com', 'nbcnews.com', 'theguardian.com', 'aljazeera.com', 'bloomberg.com', 'ft.com', 'axios.com', 'politico.com', 'miamiherald.com', 'elpais.com', 'efe.com'];
+// Asked in small groups. One long list of sites is silently cut short, and half the newsrooms never appear.
+const MAJOR_GROUPS = [0, 7, 14].map((i) => MAJORS.slice(i, i + 7));
 const editionURL = (text, edition) => `https://news.google.com/rss/search?q=${encodeURIComponent(text)}&${EDITION[edition]}`;
 /** What Google News lists for a desk over the last day: major newsrooms, everyone, and the Spanish edition where it fits. The world desk uses Google's own front pages. */
 export function googleForDesk(desk) {
   if (!desk.query) return [['Google News front page', `https://news.google.com/rss?${EDITION.en}`], ['Google News world page', `https://news.google.com/rss/headlines/section/topic/WORLD?${EDITION.en}`]].map(([name, url]) => ({ name, url, edition: 'en' }));
   const names = (desk.countries || []).map((c) => countryByCode(c)?.name).filter(Boolean); const any = (names.length ? names : desk.match?.length ? desk.match : [desk.query]).slice(0, 8).map((w) => (/\s/.test(w) ? `"${w}"` : w));
-  const text = any.length > 1 ? `(${any.join(' OR ')})` : any[0]; const out = [{ name: 'Google News, major newsrooms', edition: 'en', url: editionURL(googleQuery({ text, sites: MAJORS }, 30), 'en') }, { name: 'Google News', edition: 'en', url: editionURL(googleQuery({ text }, 30), 'en') }];
+  const text = any.length > 1 ? `(${any.join(' OR ')})` : any[0];
+  const out = [...MAJOR_GROUPS.map((sites, i) => ({ name: `Google News, major newsrooms (${i + 1} of ${MAJOR_GROUPS.length})`, edition: 'en', url: editionURL(googleQuery({ text, sites }, 30), 'en') })), { name: 'Google News', edition: 'en', url: editionURL(googleQuery({ text }, 30), 'en') }];
   if ((desk.countries || []).some((c) => SPANISH.has(c))) out.push({ name: 'Google News in Spanish', edition: 'es', url: editionURL(googleQuery({ text }, 30), 'es') });
   return out;
 }
@@ -98,10 +101,12 @@ export function googleSearches(q) {
   // Names and untranslatable words still need the Spanish edition when the subject is a Spanish-speaking country.
   if (words.length && !words.some((w) => w.lang === 'es') && spanishPlace(q)) list.push({ w: words[0], edition: 'es' });
   const out = list.map(({ w, edition }) => ({ edition, label: edition === 'es' ? 'The Spanish search' : 'The English search', url: editionURL(googleQuery(w, q.spanHours), edition) }));
-  if (words.length && ['topic', 'place', 'person', 'company'].includes(q.type)) out.splice(1, 0, { edition: 'en', label: 'The search of major newsrooms', url: editionURL(googleQuery({ ...words[0], sites: MAJORS }, q.spanHours), 'en') });
+  if (words.length && ['topic', 'place', 'person', 'company'].includes(q.type)) out.splice(1, 0, ...MAJOR_GROUPS.map((sites) => ({ edition: 'en', label: 'The search of major newsrooms', url: editionURL(googleQuery({ ...words[0], sites }, q.spanHours), 'en') })));
   return out;
 }
 /** Google adds " - Publisher" to each headline and names the publisher in <source url>. That publisher is the outlet, never Google. */
+// Author and topic pages come back as "stories": a single word, or a bare name in capitals. Scripts without spaces are left alone.
+export const isIndexPage = (t) => !/[^\u0000-\u024f\u0370-\u04ff\u2000-\u206f]/.test(t) && (!/\s/.test(t.trim()) || (t.trim().split(/\s+/).length <= 3 && t === t.toUpperCase() && !/\d/.test(t)) || /^(?:latest news (?:on|about)|news about|topic:|author:)/i.test(t));
 export function parseGoogleNews(entries) {
   return entries.map((e) => {
     let title = e.title; let name = e.sourceName; const url = e.sourceUrl || '';
@@ -114,26 +119,34 @@ export function parseGoogleNews(entries) {
       outletName: name || 'Publisher not named', ...(known ? { outletUrl: url } : { domain: 'unknown', caution: 'Google News did not give this publisher’s site, so the outlet could not be checked.' }),
       kind: known && outletFor(domainOf(url)).tier === 'official' ? 'official' : 'article',
     };
-  }).filter((i) => i.title);
+  }).filter((i) => i.title && !isIndexPage(i.title));
 }
 const googleNews = {
   id: 'google-news', name: 'Google News search', group: 'news',
   about: 'Who is reporting this now, across thousands of outlets in English and Spanish.',
-  caveat: 'Ranked by Google and capped at about 100 results a search, so it is not complete. A separate search covers 20 major newsrooms. Links open through Google News.',
+  caveat: 'Ranked by Google and capped at about 100 results a search, so it is not complete. Separate searches cover 20 major newsrooms. Links open through Google News.',
   homepage: 'https://news.google.com/', hosts: ['news.google.com'],
-  accepts: ['topic', 'place', 'person', 'company', 'vessel', 'aircraft', 'cve', 'docket'], when: askable, timeout: 40000,
+  accepts: ['topic', 'place', 'person', 'company', 'vessel', 'aircraft', 'cve', 'docket'], when: askable, timeout: 60000,
   async search(q, ctx) {
-    const { ok, failed } = await settle(googleSearches(q).map((s) => ({ ...s, run: () => ctx.getFeed(s.url, { ttl: 300, timeout: 15000, signal: ctx.signal }) })));
-    const cutoff = Date.now() - q.spanHours * 3600e3; const old = new Set(); let full = false; const items = []; // the searches overlap, so each old article counts once
-    for (const { value: r, edition } of ok) {
-      const rows = parseGoogleNews(r.entries); if (rows.length >= 95 && !/site%3A/.test(r.url || '')) full = true;
-      for (const f of rows) {
-        const t = toISO(f.time);
-        if (t && Date.parse(t) < cutoff) { old.add(f.key); continue; }
-        items.push(makeItem(googleNews, { ...f, lang: edition }, r));
+    const cutoff = Date.now() - q.spanHours * 3600e3; const old = new Set(); let full = false; const items = []; const failed = []; // the searches overlap, so each old article counts once
+    const ask = async (query) => {
+      const got = await settle(googleSearches(query).map((s) => ({ ...s, run: () => ctx.getFeed(s.url, { ttl: 300, timeout: 15000, signal: ctx.signal }) })));
+      failed.push(...got.failed);
+      for (const { value: r, edition } of got.ok) {
+        const rows = parseGoogleNews(r.entries); if (rows.length >= 95 && !/site%3A/.test(r.url || '')) full = true;
+        for (const f of rows) {
+          const t = toISO(f.time);
+          if (t && Date.parse(t) < cutoff) { old.add(f.key); continue; }
+          items.push(makeItem(googleNews, { ...f, lang: edition }, r));
+        }
       }
-    }
-    return { items: orFailed(dedupe(items).sort(byNewest), failed), note: joinNotes(failedNote(failed), full && 'Google returns about 100 results at most. Narrow the wording or the time span to see more.', old.size && `${old.size} older ${old.size === 1 ? 'result was' : 'results were'} left out.`) };
+    };
+    await ask(q);
+    // Google wants every word. When a long question matches next to nothing, its first words are tried too, and the reader is told.
+    const words = q.type === 'topic' ? String(q.text).split(/\s+/) : []; let shortened = null;
+    const narrow = dedupe(items).length;
+    if (narrow < 5 && !failed.length && words.length > 4) { shortened = words.slice(0, 4).join(' '); await ask({ ...q, text: shortened, variants: [{ lang: null, text: shortened }] }); }
+    return { items: orFailed(dedupe(items).sort(byNewest), failed), older: old.size, note: joinNotes(failedNote(failed), shortened && (items.length ? `${narrow ? 'Little' : 'Nothing'} carries all the words, so results for “${shortened}” ${narrow ? 'are included' : 'are shown'}.` : `Nothing for all the words, or for “${shortened}”.`), full && 'Google returns about 100 results at most. Narrow the wording or the time span to see more.', old.size && `${old.size} older ${old.size === 1 ? 'result was' : 'results were'} left out.`) };
   },
 };
 
@@ -324,6 +337,14 @@ export function parseWikiSearch(json) {
   if (!Array.isArray(json.query.pages)) throw new SourceError('Wikipedia’s reply has no result list.', 'bad-data');
   return json.query.pages.filter((p) => !p.missing && p.title).sort((a, b) => (a.index ?? 99) - (b.index ?? 99)).map((p) => ({ kind: 'reference', title: p.title, summary: p.extract, url: p.fullurl, key: p.fullurl, time: p.revisions?.[0]?.timestamp || null, timeKind: 'updated' }));
 }
+/** What Wikipedia thinks was meant, when nothing matched. A hint only, so its failure changes nothing. */
+async function spelling(q, ctx) {
+  const asked = newsWordings(q)[0]?.text; if (!asked || asked.split(/\s+/).length > 4) return null; // longer wordings get nonsense suggestions
+  try {
+    const r = await ctx.getJSON(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(asked)}&srinfo=suggestion&srlimit=1&format=json&formatversion=2`, { ttl: 86400, retries: 0, headers: contactHeaders(ctx), signal: ctx.signal });
+    const better = cleanText(r.json?.query?.searchinfo?.suggestion || ''); return better && fold(better) !== fold(asked) ? { suggestion: better.slice(0, 120) } : null;
+  } catch { return null; }
+}
 const wikipedia = {
   id: 'wikipedia', name: 'Wikipedia', group: 'reference',
   about: 'Quick background on a place, person, firm, ship or event.',
@@ -333,7 +354,8 @@ const wikipedia = {
   async search(q, ctx) {
     const { ok, failed } = await settle(newsWordings(q).map((w) => { const lang = w.lang === 'es' ? 'es' : 'en'; return { lang, w, label: lang === 'es' ? 'Spanish Wikipedia' : 'English Wikipedia', run: () => ctx.getJSON(`https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(w.or || w.text)}&gsrlimit=5&prop=extracts%7Cinfo%7Crevisions&exintro=1&explaintext=1&exsentences=3&exlimit=max&inprop=url&rvprop=timestamp&format=json&formatversion=2`, { ttl: 3600, headers: contactHeaders(ctx), signal: ctx.signal }) }; }));
     // Wikipedia always returns its five nearest pages, however far off. Keep those that share enough words with the question.
-    return { items: orFailed(ok.flatMap(({ value: r, lang, w }) => parseWikiSearch(r.json).filter((f) => sharesWords(`${f.title} ${f.summary}`, w.or || w.text)).map((f) => makeItem(wikipedia, { ...f, lang }, r))), failed), note: failedNote(failed) || null };
+    const items = orFailed(ok.flatMap(({ value: r, lang, w }) => parseWikiSearch(r.json).filter((f) => sharesWords(`${f.title} ${f.summary}`, w.or || w.text)).map((f) => makeItem(wikipedia, { ...f, lang }, r))), failed);
+    return { items, note: failedNote(failed) || null, extra: items.length || q.type === 'vessel' ? null : await spelling(q, ctx) };
   },
 };
 

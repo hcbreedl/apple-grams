@@ -51,21 +51,16 @@ export function readSignal(points, from) {
   const share = (p) => (p && usual >= 5 ? p[1] / usual : null); // percentages of a handful of blocks mean nothing
   return { usual, last, low, lastShare: share(last), lowShare: share(low), missing: points.filter(([t, v]) => t >= from && v == null && last && t < last[0]).length };
 }
-/** A small text picture of the line, drawn from zero so that small wobbles stay small. A dot is a missing reading. */
-export function spark(points, width = 48) {
-  const size = Math.max(1, Math.ceil(points.length / width)); const cells = []; for (let i = 0; i < points.length; i += size) { const v = points.slice(i, i + size).map((p) => p[1]).filter((x) => x != null); cells.push(v.length ? v.reduce((a, b) => a + b, 0) / v.length : null); }
-  const top = Math.max(...cells.filter((x) => x != null), 0); return cells.map((v) => (v == null ? '·' : '▁▂▃▄▅▆▇█'[top ? Math.min(7, Math.round((v / top) * 7)) : 0])).join('');
-}
 const pct = (x) => `${Math.round(x * 100)}%`;
 const tidy = (n) => (n >= 100 ? Math.round(n).toLocaleString('en-US') : String(Math.round(n * 10) / 10));
 export function signalItem(connector, s, { from, to, place, url }, meta) {
-  const def = SIGNALS[s.source]; const r = readSignal(s.points, from); const seen = s.points.filter(([t]) => t >= from);
+  const def = SIGNALS[s.source]; const r = readSignal(s.points, from);
   const noisy = s.source === 'merit-nt'; const lag = r.last ? to - r.last[0] : null;
   const level = noisy || r.lastShare == null ? null : r.lastShare < 0.5 ? 'critical' : r.lastShare < 0.75 ? 'warning' : r.lastShare < 0.9 || r.lowShare < 0.75 ? 'notice' : 'info';
   const title = !r.last ? `${place}, ${def.name.toLowerCase()}: no readings in this period` : r.lastShare == null ? `${place}, ${def.name.toLowerCase()}: ${tidy(r.last[1])} ${def.unit}` : `${place}, ${def.name.toLowerCase()}: ${pct(r.lastShare)} of usual at the last reading; lowest ${pct(r.lowShare)} on ${stamp(r.low[0])}`;
   return makeItem(connector, {
     kind: 'metric', key: `${s.source}:${place}`, title, summary: def.why, url, time: r.last ? new Date(r.last[0]).toISOString() : null, timeKind: 'observed', severity: level,
-    facts: [['Last reading', r.last && `${tidy(r.last[1])} ${def.unit}, ${stamp(r.last[0])}`], ['Usual level', r.usual == null ? 'Not enough earlier readings to say' : `${tidy(r.usual)} (middle value of the 7 days before)`], ['Lowest', r.low && `${tidy(r.low[1])}, ${stamp(r.low[0])}`], ['Line, oldest to newest', r.last ? spark(seen) : null], ['Missing readings', r.missing || null]],
+    facts: [['Last reading', r.last && `${tidy(r.last[1])} ${def.unit}, ${stamp(r.last[0])}`], ['Usual level', r.usual == null ? 'Not enough earlier readings to say' : `${tidy(r.usual)} (middle value of the 7 days before)`], ['Lowest', r.low && `${tidy(r.low[1])}, ${stamp(r.low[0])}`], ['Missing readings', r.missing || null]],
     caution: join(lag > 3 * 36e5 && `Nothing newer than ${stamp(r.last[0])} has been published. A gap is a measuring fault or delay, not proof of an outage.`, def.caution),
   }, meta);
 }
