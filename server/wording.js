@@ -98,5 +98,7 @@ export function intentOf(text) {
   if (/\b(?:blackouts?|outages?|power|grid|electricity|internet|apag[oó]n(?:es)?|el[eé]ctric\w*|corriente)\b/i.test(text)) out.push('outage');
   if (/\b(?:earthquakes?|quakes?|tremors?|sismos?|terremotos?|temblor(?:es)?|tsunami)\b/i.test(text)) out.push('quake');
   if (/\b(?:hurricanes?|storms?|cyclones?|hurac[aá]n(?:es)?|tormentas?|floods?|inundaci\w+)\b/i.test(text)) out.push('storm');
+  // Attacks and unrest often come with an internet shutdown, so the connection monitors belong in the summary.
+  if (/\b(?:air[\s-]?strikes?|strikes?|attack(?:s|ed)?|bomb(?:ed|ing|ings|s)?|invasion|invaded?|war|coup|protests?|unrest|uprising|ataques?|bombardeos?|protestas)\b/i.test(text)) out.push('conflict');
   return out;
 }

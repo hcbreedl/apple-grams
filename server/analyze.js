@@ -114,6 +114,13 @@ const DENIAL = new RegExp([
 const NEGATED = /\b(?:not|never|cannot|no hubo|no ha|no hay|no fue|nunca|jam[áa]s|without|denies|denied|deny|niega|neg[óo]|desmiente|false|falso|rules out|descarta)\b|n['’]t\b/i;
 const HEDGE = /\b(reportedly|alleged(?:ly)?|unconfirmed|claims? (?:that|to)|purported(?:ly)?|rumou?rs?|presunt[oa]s?|supuest[oa]s?|sin confirmar|al parecer|sources say|according to sources)\b/i;
 
+// "…: report" and "reportedly" pass on somebody else's report. Without a named source they confirm nothing of their own.
+const RELAY = /(?:[:|–—]|\s-)\s*(?:(?:\w+\s+)?media\s+)?reports?\s*$|^\s*reports?\s*[:|–—]|\breportedly\b|\b(?:reported|said) to (?:be|have)\b|\breports? (?:say|says|claim|claims|suggest|suggests)\b|\b(?:media|local reports)\s+(?:say|says|report|reports|claim|claims)\b|\bseg[uú]n (?:reportes|informes|medios|versiones)\b|\breportan medios\b/i;
+// A question about something that happened to someone. For these, "tried to kill" or "is he dead?" must not answer "killed".
+const CLAIM = /\b(?:killed|kills|dead|died|dies|death|assassinat(?:ed|ion)|executed|arrested|detained|captured|resigned|resigns|ousted|overthrown|fled|sunk|destroyed|shot down|seized|muert[oa]s?|muri[óo]|asesinad[oa]|detenid[oa]s?|arrestad[oa]s?)\b/i;
+const UNASSERTED = /\?[.\s"'’”]*$|\b(?:whether|rumou?rs?|unconfirmed|unclear|chance|odds|possibility|likelihood)\b|^\s*if\b|\b(?:tr(?:y|ies|ied|ying)|attempt(?:s|ed|ing)?|bid|plot(?:s|ted)?|plans?|planned|seek(?:s|ing)?|sought|threaten(?:s|ed)?|vow(?:s|ed)?|aim(?:s|ed)?|want(?:s|ed)?|fail(?:s|ed)?)\s+to\b|\b(?:assassination|murder) (?:attempt|plot|bid)\b|\b(?:may|might|could) (?:have )?(?:be|been|die|died)\b|\b(?:intent[óo]|trat[óo] de)\b/i;
+const ATTEMPT = /\b(?:attempt\w*|tr(?:y|ies|ied|ying) to|plot\w*|plans?|planned|bid)\b/i;
+
 // A debunk of a clip or claim is a different story from the event it borrows.
 const DEBUNK = /\b(fact[- ]?check|does(?:n['’]t| not) show|misrepresent\w*|miscaption\w*|out of context|old (?:video|clip|footage|photo|image)|fake (?:footage|video|photo|image|clip)|AI[- ](?:video|generated|image)|deepfake|no muestra|sacad[oa]s? de contexto|(?:es|son) falsos? que|video (?:falso|antiguo|viejo))|\b(?:video|v[íi]deo|footage|clip|photo|image|imagen|imágenes|foto)s?\b.{0,80}\b(?:(?:is|are|was|were) (?:actually )?from [\p{L} ]+,? (?:in \d{4}|not )|(?:es|son|era|eran) de [\p{L} ]+,? (?:y )?no de )/iu;
 const OPINION = /^\s*(?:opini[óo]n|op-ed|editorial|column|columna|commentary|letters?|guest (?:column|essay|commentary)|podcast)\s*[-:|–]|\/(?:opinion|opiniones|editorials?|op-?eds?|columnists?|columnas?)\//i;
@@ -150,19 +157,21 @@ const ASKING = new Set(tokens('right now currently today tonight there any still
 const clausesOf = (title, summary) => `${title}. ${summary}`.split(/(?<=[.!?])\s+|[;:|]|\s[-–—]\s|,?\s+(?:as|while|mientras)\s+/i).filter((c) => c.trim());
 const COUNTRY_WORD = (w) => countriesIn(w).length > 0 || ['usa', 'cuba', 'havana'].includes(w);
 /** Does one statement in this report carry all the words of the question (four in five of a long one)? Countries may be anywhere. */
-function saysIt(item, qTokens) {
-  if (qTokens.length < 2) return true;
+function carriesIt(item, qTokens) {
+  if (qTokens.length < 2) return [true];
   const everywhere = wordsOf(`${item.title} ${item.summary}`); const core = qTokens.filter((w) => !COUNTRY_WORD(w));
-  if (qTokens.some((w) => COUNTRY_WORD(w) && !everywhere.has(w))) return false;
+  if (qTokens.some((w) => COUNTRY_WORD(w) && !everywhere.has(w))) return [];
   const need = core.length <= 4 ? core.length : Math.ceil(core.length * 0.8);
-  return !core.length || clausesOf(item.title, item.summary).some((c) => { const t = wordsOf(c); return core.filter((w) => t.has(w)).length >= need; });
+  return !core.length ? [true] : clausesOf(item.title, item.summary).filter((c) => { const t = wordsOf(c); return core.filter((w) => t.has(w)).length >= need; });
 }
 export function analyze(allItems, queryText = '') {
   const typed = tokens(String(queryText).replace(GRID, ' blackout ')); const meant = typed.filter((w) => !ASKING.has(w)); const every = meant.length ? meant : typed;
   const core = every.filter((w) => !SEARCH_WORDS.has(w)); const qTokens = core.length >= 2 ? core : every;
+  const claim = CLAIM.test(queryText) && !ATTEMPT.test(queryText);
   const news = allItems.filter((i) => NEWSY.has(i.kind)).map((item) => {
+    const carried = carriesIt(item, qTokens); const whole = carried.some((c) => !claim || c === true || !UNASSERTED.test(c));
     const text = headline(item.title, item.outlet); const set = new Set(tokens(text)); const acts = ACTIONS.filter(([, re]) => re.test(item.title)).map(([k]) => k);
-    return { item, set, neg: NEGATED.test(item.title), denies: DENIAL.test(item.title), later: LATER.test(item.title), again: AGAIN.test(item.title), day: dayIn(item.title), target: new Set([...set].filter((w) => TARGETS.includes(w))), act: acts.length === 1 ? acts[0] : null, opinion: OPINION.test(item.title) || OPINION.test(item.url || ''), corrected: CORRECTED.test(item.title), rel: relevance(item, qTokens), whole: saysIt(item, qTokens), credit: creditOf(item), numbers: numbersIn(`${item.title}. ${item.summary}`), denial: DENIAL.test(`${item.title} ${item.summary}`), hedge: HEDGE.test(`${item.title} ${item.summary}`), anon: ANON.test(`${item.title} ${item.summary}`), debunk: item.kind === 'factcheck' || DEBUNK.test(item.title) || CHECKERS.test(item.url || '') || CHECKERS.test(item.outlet.domain || ''), t: item.time ? Date.parse(item.time) : null };
+    return { item, set, neg: NEGATED.test(item.title), denies: DENIAL.test(item.title), later: LATER.test(item.title), again: AGAIN.test(item.title), day: dayIn(item.title), target: new Set([...set].filter((w) => TARGETS.includes(w))), act: acts.length === 1 ? acts[0] : null, opinion: OPINION.test(item.title) || OPINION.test(item.url || ''), corrected: CORRECTED.test(item.title), rel: relevance(item, qTokens), whole, unasserted: !whole && carried.length > 0, relay: RELAY.test(text), credit: creditOf(item), numbers: numbersIn(`${item.title}. ${item.summary}`), denial: DENIAL.test(`${item.title} ${item.summary}`), hedge: HEDGE.test(`${item.title} ${item.summary}`), anon: ANON.test(`${item.title} ${item.summary}`), debunk: item.kind === 'factcheck' || DEBUNK.test(item.title) || CHECKERS.test(item.url || '') || CHECKERS.test(item.outlet.domain || ''), t: item.time ? Date.parse(item.time) : null };
   });
 
   // Same URL reported by two sources (for example GDELT and Google News) is one article.
@@ -239,7 +248,7 @@ export function analyze(allItems, queryText = '') {
   // Words of the question that no report contains. "Raúl Castro convicted" finds plenty about him and nothing about a conviction.
   const said = new Set(news.filter((n) => n.rel >= 0.5).flatMap((n) => [...wordsOf(`${n.item.title} ${n.item.summary}`)]));
   const absent = said.size && qTokens.length > 1 ? [...new Set(String(queryText).match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) || [])].filter((w) => { const t = tokens(w); return t.length && t.every((x) => qTokens.includes(x) && !said.has(x) && !SEARCH_WORDS.has(x) && !ASKING.has(x)); }) : [];
-  return { stories, absent, counts: { items: news.length, unique: unique.length, stories: stories.length }, timeline: timeline(unique), queryTokens: qTokens };
+  return { stories, absent, claim, counts: { items: news.length, unique: unique.length, stories: stories.length }, timeline: timeline(unique), queryTokens: qTokens };
 }
 
 function summarise(members) {
@@ -252,7 +261,7 @@ function summarise(members) {
   // 2. Origins: a credited wire, else the owner. Copies share the credited or earliest non-republisher origin.
   const origins = new Map();
   const put = (owner, m, why, name) => { if (!origins.has(owner)) origins.set(owner, { owner, name: null, names: new Set(), tier: null, why, ids: [], claim: false }); const o = origins.get(owner); o.ids.push(m.item.id); o.claim ||= !m.denies; if (name) o.names.add(name); };
-  let uncredited = 0; let opinions = 0;
+  let uncredited = 0; let opinions = 0; const relays = [];
   for (const t of texts) {
     const credited = t.members.map((m) => m.credit).find(Boolean);
     const wire = t.members.find((m) => m.item.outlet.tier === 'wire');
@@ -263,13 +272,21 @@ function summarise(members) {
     for (const m of t.members) {
       const o = m.item.outlet;
       if (m.opinion) opinions += 1;
+      else if (m.relay && !credited && !m.credit && m.item.kind === 'article' && isNewsroom(o)) relays.push(m);
       else if (shared) put(shared.owner, m, credited ? 'credited in the text' : wire ? 'wire copy' : 'same text republished', shared.name);
       else if (m.credit) put(m.credit.owner, m, 'credited in the text', m.credit.name);
       else if (o.tier === 'aggregator') uncredited += 1;
       else if (!['satire', 'nonnews', 'reference'].includes(o.tier)) put(m.item.kind === 'social' ? `social:${m.item.author || o.owner}` : o.owner, m, 'own report', o.name);
     }
   }
+  // If passing-on is all there is, it stands for one report between them, never several.
+  if (relays.length && ![...origins.keys()].some((k) => isNewsroom(outletFor(k)) || members.some((m) => m.item.outlet.owner === k && isNewsroom(m.item.outlet)))) {
+    const o = [...relays].sort((a, b) => (a.item.outlet.core ? 0 : 1) - (b.item.outlet.core ? 0 : 1))[0].item.outlet;
+    for (const m of relays) put(o.owner, m, 'passes on a report without naming it', o.name);
+  }
+  const saying = new Set(members.filter((m) => m.whole).map((m) => m.item.id));
   for (const o of origins.values()) {
+    o.says = o.ids.some((id) => saying.has(id));
     const own = members.find((m) => m.item.outlet.owner === o.owner && m.item.kind !== 'social');
     o.tier = o.owner.startsWith('social:') ? 'social' : own?.item.outlet.tier || outletFor(o.owner).tier;
     o.core = members.some((m) => m.item.outlet.owner === o.owner && m.item.outlet.core) || Boolean(outletFor(o.owner).core) || o.why === 'credited in the text';
@@ -327,6 +344,7 @@ function summarise(members) {
   const copies = members.length - texts.length;
   if (copies > 0) reasons.push(`${plural(copies, 'result')} ${copies === 1 ? 'repeats' : 'repeat'} another result’s text and ${copies === 1 ? 'does' : 'do'} not count as separate confirmation.`);
   if (uncredited) reasons.push(`${plural(uncredited, 'republished copy').replace(/copys$/, 'copies')} with no visible original source.`);
+  if (relays.length) reasons.push(`${plural(relays.length, 'result')} ${relays.length === 1 ? 'passes' : 'pass'} on a report (“reportedly”, “: report”) without naming its source, and ${relays.length === 1 ? 'is' : 'are'} not counted as separate confirmation.`);
   if (opinions) reasons.push(`${plural(opinions, 'opinion piece')} not counted as reporting.`);
   const corrected = members.filter((m) => m.corrected); if (corrected.length) reasons.push(`${plural(corrected.length, 'result')} ${corrected.length === 1 ? 'is marked as a correction or revision' : 'are marked as corrections or revisions'}: ${corrected.map((m) => m.item.outlet.name).slice(0, 4).join(', ')}. Use the corrected figure.`);
   if (hedged) reasons.push(`${plural(hedged, 'result')} ${hedged === 1 ? 'uses' : 'use'} hedged wording such as “reportedly” or “alleged”.`);
@@ -338,7 +356,12 @@ function summarise(members) {
   const exact = dated.filter((m) => !m.item.dateOnly);
   const earliest = (exact.length ? exact : dated).reduce((a, m) => (!a || m.t < a.t ? m : a), null);
   const latest = dated.reduce((a, m) => (!a || m.t > a.t ? m : a), null);
-  const lead = [...members].sort((a, b) => a.denies - b.denies || a.opinion - b.opinion || b.rel - a.rel || rank(a) - rank(b) || (b.t ?? 0) - (a.t ?? 0))[0];
+  // The headline stands for the group, under the group's label. So it comes from a counted newsroom where there is one,
+  // and is the most typical wording: one outlet's "presumed dead" must not head five reports of an attempt.
+  const counted = (m) => (isNewsroom(m.item.outlet) || m.item.outlet.tier === 'official' ? 1 : 0);
+  const typical = (m) => members.reduce((sum, o) => sum + (o === m ? 0 : jaccard(m.set, o.set)), 0) / Math.max(1, members.length - 1);
+  const fits = new Map(members.map((m) => [m, typical(m) + m.rel / 8]));
+  const lead = [...members].sort((a, b) => a.denies - b.denies || a.opinion - b.opinion || counted(b) - counted(a) || a.relay - b.relay || fits.get(b) - fits.get(a) || rank(a) - rank(b) || (b.t ?? 0) - (a.t ?? 0))[0];
   const rel = Math.max(...members.map((m) => m.rel));
   const recency = latest ? Math.exp(-(Date.now() - latest.t) / (48 * 3600e3)) : 0.2;
   return {
@@ -350,7 +373,7 @@ function summarise(members) {
     earliest: earliest && { time: earliest.item.time, id: earliest.item.id, outlet: earliest.item.outlet.name, timeKind: earliest.item.timeKind, dateOnly: earliest.item.dateOnly },
     latest: latest && { time: latest.item.time, id: latest.item.id, dateOnly: Boolean(latest.item.dateOnly) },
     tiers: Object.fromEntries(Object.keys(TIERS).map((t) => [t, members.filter((m) => m.item.outlet.tier === t).length]).filter(([, n]) => n)),
-    relevance: rel, offTopic: rel < 0.5, whole: members.some((m) => m.whole),
+    relevance: rel, offTopic: rel < 0.5, whole: members.some((m) => m.whole), saying: [...saying], unasserted: members.some((m) => m.unasserted),
     items: members.map((m) => m.item.id), alsoIn: Object.fromEntries(members.map((m) => [m.item.id, [...new Set(m.also)].filter((n) => n !== m.item.source.name)]).filter(([, also]) => also.length)),
     rank: rel * 3 + Math.log2(1 + independent.length * 2 + official.length + members.length * 0.3) + recency * 1.5 - (['social', 'unrated', 'satire'].includes(status) ? 1.5 : 0) - (members.every((m) => m.opinion) ? 1.5 : 0),
   };

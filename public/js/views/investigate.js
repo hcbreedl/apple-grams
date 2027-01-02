@@ -70,11 +70,19 @@ export function investigateView(root, params) {
   // What an instrument says, for questions an instrument can answer.
   function measured(row) {
     const MEASURES = { outage: ['Internet links', (x) => x.group === 'outage'], quake: ['Earthquake monitors', (x) => ['usgs', 'emsc', 'tsunami'].includes(x.id)], storm: ['Storm and flood warnings', (x) => ['nhc', 'nws', 'gdacs'].includes(x.id)] };
-    for (const kind of run.query.intent || []) {
+    const kinds = run.query.intent || [];
+    for (const kind of kinds) {
+      if (kind === 'conflict') { if (!kinds.includes('outage')) connections(row); continue; }
       const [label, is] = MEASURES[kind]; const planned = run.plan.filter(is);
       const lines = planned.map((p) => { const r = run.sources.get(p.id); return h('div.line', h('b', p.name), ': ', !r ? (run.done ? 'no answer' : 'checking') : r.state === 'failed' ? 'failed, so not checked' : r.state === 'needs-key' ? 'needs a free key, so not checked' : r.items.length ? [`${r.items.length} listed, first: `, r.items[0].url ? extLink(r.items[0].url, r.items[0].title) : r.items[0].title] : 'nothing listed'); });
       row(label, planned.length ? lines : 'No measuring source covers this. Name a country or a place.', kind === 'outage' && planned.length > 0 && h('div.muted.small', 'These watch internet connections. They usually fall with the power, but they do not measure the grid.'));
     }
+  }
+  // Only readings there are: no row is not a claim that the internet is fine.
+  function connections(row) {
+    const since = Date.now() - used() * 3600e3;
+    const lines = ['netblocks', 'ioda', 'radar', 'ooni'].map((id) => run.sources.get(id)).map((r) => { const i = r?.items.find((x) => !x.time || Date.parse(x.time) >= since); return i && h('div.line', h('b', r.name), ': ', i.url ? extLink(i.url, i.title) : i.title); }).filter(Boolean);
+    if (lines.length) row('Internet links', lines, h('div.muted.small', 'These measure internet connections, not the attacks or unrest themselves.'));
   }
   // A list that was not read is never counted as clear.
   function sanctions(row) {
@@ -93,7 +101,9 @@ export function investigateView(root, params) {
   function reporting(row, a, on) {
     const full = on.filter((x) => x.whole);
     const room = new Map(), off = new Map(), side = new Map();
-    for (const x of full) for (const o of x.origins) (['wire', 'established', 'specialist', 'local'].includes(o.tier) ? room : o.tier === 'official' ? off : new Map()).set(o.owner, o.name);
+    // Only those whose own report says it, not everyone who wrote about the same event.
+    for (const x of full) for (const o of x.origins) if (o.says !== false) (['wire', 'established', 'specialist', 'local'].includes(o.tier) ? room : o.tier === 'official' ? off : new Map()).set(o.owner, o.name);
+    const short = on.some((x) => x.unasserted);
     // One report from each interested party, so its own version can be read.
     for (const x of full) for (const id of x.items) { const i = run.items.get(id); if (i?.url && SIDE[i.outlet?.tier] && !side.has(i.outlet.owner)) side.set(i.outlet.owner, [i, x]); }
     const names = (m) => `${[...m.values()].slice(0, 7).join(', ')}${m.size > 7 ? ` and ${m.size - 7} more` : ''}`;
@@ -112,16 +122,24 @@ export function investigateView(root, params) {
     const first = full.filter((x) => x.earliest).sort((p, r) => p.earliest.time.localeCompare(r.earliest.time))[0];
     const further = !full.length && run.done && wider() && [' ', widen()];
     row('Newsrooms', pasted && room.size ? [h('b', String(room.size)), ` report the same names or places: ${names(room)}. Open them to see whether they say what your text says.`, further]
-      : room.size ? [h('b', String(room.size)), ` with matching reports: ${names(room)}`]
-        : full.length ? h('b', 'No rated newsroom among the matching reports')
-          : [h('b', 'None reports all of this together'), `. The results below mention only some of your words, so they do not confirm it.`, further]);
+      : room.size ? [h('b', String(room.size)), a.claim ? ` use these words: ${names(room)}.` : ` with matching reports: ${names(room)}`, a.claim && short && ' Other reports call it attempted, possible or unconfirmed.']
+        : short ? [h('b', 'No rated newsroom reports this as having happened'), '. Some call it attempted, possible or unconfirmed, or ask it as a question.', further]
+          : full.length ? h('b', 'No rated newsroom among the matching reports')
+            : [h('b', 'None reports all of this together'), `. The results below mention only some of your words, so they do not confirm it.`, further]);
+    // Names alone can mislead: the same words may be about an earlier event or another person. Show what was said, and when.
+    if (a.claim) {
+      const said = full.flatMap((x) => (x.saying || []).map((id) => [run.items.get(id), x])).filter(([i]) => i && ['wire', 'established', 'specialist', 'local'].includes(i.outlet?.tier)).sort(([p], [r]) => (r.time || '').localeCompare(p.time || ''));
+      if (said.length) row('What they say', said.slice(0, 4).map(([i, x]) => line(to(x.id, i.title), h('span.muted', ` (${i.outlet.name}${i.time ? `, ${utc(i.time, i.dateOnly)}` : ''})`))), h('div.muted.small', 'Check the dates and who is meant: reports about earlier events match too.'));
+    }
     row('Official sources', off.size ? [h('b', String(off.size)), `: ${names(off)}`] : run.done ? 'None found in this search' : 'None yet');
     if (side.size) row('Interested parties', [...side.values()].slice(0, 4).map(([i, x]) => line(extLink(i.url, i.outlet.name), ` (${SIDE[i.outlet.tier]}): `, to(x.id, i.title))));
     if (first) { const i = run.items.get(first.earliest.id); row('Earliest found', i?.url ? extLink(i.url, first.earliest.outlet) : first.earliest.outlet, `, ${utc(first.earliest.time, first.earliest.dateOnly)}`, h('span.muted', ' (earliest in these results, not necessarily the first anywhere)')); }
     if (checks.length) row('Fact-checks', list(checks));
     if (differ.length) row('Figures differ', differ.slice(0, 3).map((x) => line(x.conflicts.map((c) => `${c.metric.toLowerCase()} ${c.low.toLocaleString()} to ${c.high.toLocaleString()}`).join(', '), ' in ', to(x.id, x.headline))));
     if (given.length) row('Figures reported', given.slice(0, 5).map((g) => line(h('b', `${g.metric}: ${g.values[0].toLocaleString()}`), g.reports > 1 ? ` (${g.reports} reports)` : '', ' in ', to(g.id, g.headline))));
-    if (denied.length) row('Denied or ruled out', denied.slice(0, 4).map((d) => line(to(d.story, d.text), ` (${d.outlet})`)));
+    // A denial of yesterday's report is not a denial of today's, and a channel's owner matters more than the app it posts on.
+    const source = (d) => { const i = run.items.get(d.id); const by = i?.kind === 'social' && i.author ? `${i.author} on ${d.outlet}` : d.outlet; const owner = i?.facts?.find(([k]) => k === 'Channel run by')?.[1]; return [by, owner, i?.time && utc(i.time, i.dateOnly)].filter(Boolean).join(', '); };
+    if (denied.length) row('Denied or ruled out', denied.slice(0, 4).map((d) => line(to(d.story, d.text), h('span.muted', ` (${source(d)})`))));
     if (newest) row('Newest report', utc(newest.time, newest.dateOnly));
   }
   // Counts only. Every line can be checked against the results below it.
@@ -196,7 +214,7 @@ export function investigateView(root, params) {
   // The records that answer this kind of question come first.
   function ordered() {
     const FIRST = { person: ['sanctions', 'people'], company: ['sanctions', 'company'], vessel: ['sanctions', 'sea'], aircraft: ['air', 'sanctions'], place: ['hazard', 'outage'], domain: ['infra', 'archive'], url: ['infra', 'archive'], cve: ['cyber'], docket: ['law'], wallet: ['sanctions'], ip: ['infra', 'cyber'], asn: ['infra', 'outage'] };
-    const want = [...(run.query.intent || []).map((k) => (k === 'outage' ? 'outage' : 'hazard')), ...(run.query.nameCheck ? ['sanctions'] : []), ...(FIRST[run.query.type] || [])];
+    const want = [...(run.query.intent || []).filter((k) => k !== 'conflict').map((k) => (k === 'outage' ? 'outage' : 'hazard')), ...(run.query.nameCheck ? ['sanctions'] : []), ...(FIRST[run.query.type] || [])];
     const rank = ([, groups]) => { const at = want.findIndex((g) => groups.includes(g)); return at < 0 ? want.length : at; };
     return [...GROUPS].sort((a, b) => rank(a) - rank(b));
   }

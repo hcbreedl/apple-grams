@@ -36,6 +36,8 @@ Starting it twice is safe: the second start opens the copy that is already runni
 - **Separate newsroom origins** is the number that matters. Forty copies of one wire story count as one.
 - **Independently reported** means at least three separate newsrooms, two of them known for their own reporting. It does not mean "true".
 - **Partly corroborated** means two newsrooms, or several small ones whose own sourcing is unknown.
+- “…: report” and “reportedly” pass on someone else’s report, so they are not counted as separate confirmation.
+- For questions such as “X killed”, only statements that it happened count: not attempts, questions or “may have”. Check the dates shown under **What they say**.
 - **Includes a denial** means the headline makes a claim and at least one report in the group denies it or rules it out. "Denied or ruled out" at the top of the page quotes those reports.
 - **Similar reports elsewhere** means the same event may be covered under another heading on the page.
 - **Not in any report** lists words from your question that no report contains. That part of the claim may be wrong.

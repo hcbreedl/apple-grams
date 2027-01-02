@@ -123,6 +123,7 @@ const CREDIT_FORMS = [
   `${EDGE}${ANY}(?:[’']s)?\\s+(?:[Nn]ews\\s+|[Ee]xclusive\\b|[Rr]eport(?:s|ed|ing)?\\b|[Ss]ay(?:s)?\\b|[Ss]aid\\b|[Ll]earn(?:s|ed)\\b|[Ff]inds\\b|[Ff]ound\\b|[Rr]eveal(?:s|ed)\\b|[Ii]nvestigation\\b|[Aa]nalysis\\b|[Pp]oll\\b|[Ss]ources?\\b|informa\\b|inform[óo](?!\\p{L})|reporta\\b|report[óo](?!\\p{L})|revela\\b|revel[óo](?!\\p{L})|asegura\\b|publica\\b|public[óo](?!\\p{L}))`,
   `(?:^|[.!?»”"]\\s+)${ANY}:\\s`, // "CNN: CIA says …"
   `\\s[-–—|]\\s*${ANY}\\s*$`, // "… - Reuters"
+  `:\\s+${ANY}\\s*$`, // "…: Axios"
 ].map((f) => new RegExp(f, 'u'));
 const WIRES = [['reuters.com', /\bReuters\b/], ['apnews.com', /\bAssociated Press\b/], ['afp.com', /\bAgence France-Presse\b/], ['efe.com', /\bAgencia EFE\b|\bEFE\b/]];
 const PHOTO = /\b(?:photo(?:graph)?|image|picture|foto|imagen|cr[ée]dito|archivo|file)s?\b[^.·]{0,40}(?:Reuters|AP|AFP|EFE|Associated Press|Getty)|(?:Reuters|AP|AFP|EFE|Associated Press)\s*[/|]\s*[\p{Lu}][\p{L}]+/giu;
